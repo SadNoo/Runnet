@@ -73,6 +73,10 @@ impl Outbound for SsOutbound {
         &self.name
     }
 
+    fn kind(&self) -> &'static str {
+        "Shadowsocks"
+    }
+
     async fn connect_tcp(&self, target: &Address) -> io::Result<BoxStream> {
         let tcp = tv_core::outbound::dial(&self.dns, &self.server_addr).await?;
         let target = to_ss_addr(target);

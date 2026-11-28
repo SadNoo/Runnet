@@ -50,6 +50,10 @@ impl Outbound for Selector {
         &self.name
     }
 
+    fn kind(&self) -> &'static str {
+        "Selector"
+    }
+
     async fn connect_tcp(&self, target: &Address) -> io::Result<BoxStream> {
         self.current().connect_tcp(target).await
     }

@@ -113,7 +113,7 @@ const DNS_IDLE_TIMEOUT: Duration = Duration::from_secs(10);
 pub type Reply = (SocketAddr, Address, Vec<u8>);
 
 struct Flow {
-    session: OnceCell<Option<BoxUdp>>,
+    session: OnceCell<Option<(BoxUdp, Arc<crate::stats::ConnInfo>)>>,
     last_active: Mutex<Instant>,
 }
 
@@ -155,8 +155,8 @@ impl UdpNat {
             .get_or_init(|| async {
                 match self.engine.connect_udp(client, self.inbound, &target).await {
                     Ok(f) => {
-                        tokio::spawn(self.clone().pump(key.clone(), flow.clone(), f.session.clone()));
-                        Some(f.session)
+                        tokio::spawn(self.clone().pump(key.clone(), flow.clone(), f.session.clone(), f.info.clone()));
+                        Some((f.session, f.info))
                     }
                     Err(_) => {
                         // Keep the failed entry briefly so a burst of packets
@@ -172,7 +172,7 @@ impl UdpNat {
                 }
             })
             .await;
-        if let Some(session) = session
+        if let Some((session, _)) = session
             && let Err(e) = session.send_to(data, &target).await
         {
             tracing::debug!(%client, %target, "udp send: {e}");
@@ -180,11 +180,21 @@ impl UdpNat {
     }
 
     /// Reads replies for one flow until it goes idle.
-    async fn pump(self: Arc<Self>, key: (SocketAddr, Address), flow: Arc<Flow>, session: BoxUdp) {
+    async fn pump(
+        self: Arc<Self>,
+        key: (SocketAddr, Address),
+        flow: Arc<Flow>,
+        session: BoxUdp,
+        info: Arc<crate::stats::ConnInfo>,
+    ) {
         let idle = if key.1.port() == 53 { DNS_IDLE_TIMEOUT } else { UDP_IDLE_TIMEOUT };
         let mut buf = vec![0u8; MAX_DATAGRAM];
         loop {
-            match tokio::time::timeout(idle, session.recv_from(&mut buf)).await {
+            let recv = tokio::select! {
+                r = tokio::time::timeout(idle, session.recv_from(&mut buf)) => r,
+                _ = info.closed() => break,
+            };
+            match recv {
                 Ok(Ok((n, _from))) => {
                     *flow.last_active.lock().unwrap() = Instant::now();
                     if self.replies.send((key.0, key.1.clone(), buf[..n].to_vec())).await.is_err() {

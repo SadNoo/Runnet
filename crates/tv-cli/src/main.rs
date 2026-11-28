@@ -108,6 +108,13 @@ async fn run(cfg: Validated) -> Result<()> {
     if tasks.is_empty() {
         anyhow::bail!("no inbound configured (set general.mixed or tun)");
     }
+
+    if let Some(api) = cfg.config.api.clone() {
+        let engine = engine.clone();
+        let mixed_port = cfg.config.general.mixed.as_ref().map_or(0, |m| m.port);
+        let rules = cfg.rules.clone();
+        tasks.spawn(async move { tv_core::api::serve(api, engine, mixed_port, &rules).await.context("control api") });
+    }
     tokio::select! {
         Some(r) = tasks.join_next() => r??,
         _ = tokio::signal::ctrl_c() => tracing::info!("shutting down"),
@@ -116,7 +123,13 @@ async fn run(cfg: Validated) -> Result<()> {
 }
 
 fn init_logging(level: &str) {
+    use tracing_subscriber::layer::SubscriberExt;
+    use tracing_subscriber::util::SubscriberInitExt;
     let filter = tracing_subscriber::EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new(level));
-    tracing_subscriber::fmt().with_env_filter(filter).with_target(false).init();
+    tracing_subscriber::registry()
+        .with(filter)
+        .with(tracing_subscriber::fmt::layer().with_target(false))
+        .with(tv_core::logs::layer())
+        .init();
 }

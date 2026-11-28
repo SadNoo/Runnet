@@ -161,6 +161,11 @@ impl Upstream for TcpUpstream {
 
 static TLS_CONFIG: LazyLock<Arc<rustls::ClientConfig>> = LazyLock::new(|| tls_config(Vec::new()));
 
+/// Shared client TLS config with the webpki roots and no ALPN.
+pub fn default_tls_config() -> Arc<rustls::ClientConfig> {
+    TLS_CONFIG.clone()
+}
+
 fn tls_config(alpn: Vec<Vec<u8>>) -> Arc<rustls::ClientConfig> {
     tls_config_with_roots(rustls::RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() }, alpn)
 }

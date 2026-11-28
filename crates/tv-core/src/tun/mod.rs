@@ -141,6 +141,7 @@ async fn handle_udp(udp: IpStackUdpStream, src: SocketAddr, dst: SocketAddr, eng
     tokio::select! {
         _ = up => {}
         _ = down => {}
+        _ = flow.info.closed() => {}
     }
     tracing::debug!(id = flow.id, "udp flow closed");
 }

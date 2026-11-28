@@ -30,6 +30,12 @@ pub trait Outbound: Send + Sync {
         Err(udp::unsupported(self.name()))
     }
 
+    /// Type name shown by the control API (Clash naming: Direct, Reject,
+    /// Selector, Shadowsocks...).
+    fn kind(&self) -> &'static str {
+        "Unknown"
+    }
+
     /// For groups: the leaf outbound that would currently be used. Used for logging.
     fn resolve_chain(&self) -> Vec<String> {
         vec![self.name().to_string()]
@@ -50,6 +56,10 @@ impl Direct {
 impl Outbound for Direct {
     fn name(&self) -> &str {
         "DIRECT"
+    }
+
+    fn kind(&self) -> &'static str {
+        "Direct"
     }
 
     async fn connect_tcp(&self, target: &Address) -> io::Result<BoxStream> {
@@ -78,6 +88,10 @@ pub struct Reject;
 impl Outbound for Reject {
     fn name(&self) -> &str {
         "REJECT"
+    }
+
+    fn kind(&self) -> &'static str {
+        "Reject"
     }
 
     async fn connect_tcp(&self, target: &Address) -> io::Result<BoxStream> {
