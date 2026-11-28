@@ -24,6 +24,21 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
 
+  tun-linux:
+    # Real TUN device end to end (needs root): DNS hijack, fake-ip, TCP, UDP, REJECT.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build test binary
+        id: build
+        run: |
+          bin=$(cargo test -p tv-core --test tun_linux --no-run --message-format=json \
+                | jq -r 'select(.profile.test == true and .executable != null) | .executable')
+          echo "bin=$bin" >> "$GITHUB_OUTPUT"
+      - run: sudo ${{ steps.build.outputs.bin }} --ignored --nocapture
+
   interop-sing-box:
     runs-on: ubuntu-latest
     steps:

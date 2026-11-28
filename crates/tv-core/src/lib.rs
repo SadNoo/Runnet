@@ -11,6 +11,8 @@ pub mod inbound;
 pub mod net;
 pub mod outbound;
 pub mod router;
+#[cfg(unix)]
+pub mod tun;
 pub mod udp;
 
 pub use address::Address;

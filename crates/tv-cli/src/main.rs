@@ -8,6 +8,9 @@ use tokio::net::TcpListener;
 use tv_config::{Config, Node, Validated};
 use tv_core::{Dns, Engine, Outbound};
 
+#[cfg(unix)]
+mod tun_setup;
+
 #[derive(Parser)]
 #[command(name = "tv", version, about = "testv proxy core")]
 struct Cli {
@@ -69,23 +72,47 @@ async fn main() -> Result<()> {
         Cmd::Run { config } => {
             let cfg = load(&config)?;
             init_logging(&cfg.config.general.log_level);
-            tv_core::net::set_interface(cfg.config.general.interface.clone());
-            let dns = Dns::new(&cfg)?;
-            let engine = Arc::new(Engine::build(&cfg, dns.clone(), build_nodes(&cfg, &dns)?)?);
-
-            let Some(mixed) = &cfg.config.general.mixed else {
-                anyhow::bail!("no inbound configured (set general.mixed.port)");
-            };
-            let listener = TcpListener::bind((mixed.listen, mixed.port))
-                .await
-                .with_context(|| format!("binding mixed inbound {}:{}", mixed.listen, mixed.port))?;
-            tokio::select! {
-                r = tv_core::inbound::mixed::serve(listener, engine) => r.context("mixed inbound")?,
-                _ = tokio::signal::ctrl_c() => tracing::info!("shutting down"),
-            }
-            Ok(())
+            run(cfg).await
         }
     }
+}
+
+async fn run(cfg: Validated) -> Result<()> {
+    let mut interface = cfg.config.general.interface.clone();
+    #[cfg(unix)]
+    if interface.is_none() && cfg.config.tun.as_ref().is_some_and(|t| t.auto_route) {
+        interface = Some(tun_setup::default_interface().context("detecting the default interface for tun auto-route")?);
+    }
+    tv_core::net::set_interface(interface);
+
+    let dns = Dns::new(&cfg)?;
+    let engine = Arc::new(Engine::build(&cfg, dns.clone(), build_nodes(&cfg, &dns)?)?);
+    let mut tasks = tokio::task::JoinSet::new();
+
+    if let Some(mixed) = &cfg.config.general.mixed {
+        let listener = TcpListener::bind((mixed.listen, mixed.port))
+            .await
+            .with_context(|| format!("binding mixed inbound {}:{}", mixed.listen, mixed.port))?;
+        let engine = engine.clone();
+        tasks.spawn(async move { tv_core::inbound::mixed::serve(listener, engine).await.context("mixed inbound") });
+    }
+
+    #[cfg(unix)]
+    if let Some(tun) = &cfg.config.tun {
+        let fake = cfg.config.dns.fake_ip.as_ref().map(|f| f.range);
+        let device = tun_setup::setup(tun, fake)?;
+        let (tun, engine) = (tun.clone(), engine.clone());
+        tasks.spawn(async move { tv_core::tun::serve(device, tun, engine).await.context("tun inbound") });
+    }
+
+    if tasks.is_empty() {
+        anyhow::bail!("no inbound configured (set general.mixed or tun)");
+    }
+    tokio::select! {
+        Some(r) = tasks.join_next() => r??,
+        _ = tokio::signal::ctrl_c() => tracing::info!("shutting down"),
+    }
+    Ok(())
 }
 
 fn init_logging(level: &str) {
