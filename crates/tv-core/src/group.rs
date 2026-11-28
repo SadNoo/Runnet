@@ -5,6 +5,7 @@ use async_trait::async_trait;
 
 use crate::address::Address;
 use crate::outbound::{BoxStream, Outbound};
+use crate::udp::BoxUdp;
 
 /// `select` group: forwards to the member currently chosen by the user.
 pub struct Selector {
@@ -51,6 +52,10 @@ impl Outbound for Selector {
 
     async fn connect_tcp(&self, target: &Address) -> io::Result<BoxStream> {
         self.current().connect_tcp(target).await
+    }
+
+    async fn connect_udp(&self, target: &Address) -> io::Result<BoxUdp> {
+        self.current().connect_udp(target).await
     }
 
     fn resolve_chain(&self) -> Vec<String> {

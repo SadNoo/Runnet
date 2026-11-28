@@ -4,6 +4,7 @@ use std::sync::Arc;
 use crate::address::Address;
 use crate::dns::Dns;
 use crate::net;
+use crate::udp::{self, BoxUdp, DirectUdp};
 use async_trait::async_trait;
 use tokio::io::{AsyncRead, AsyncWrite};
 
@@ -22,6 +23,12 @@ pub trait Outbound: Send + Sync {
     fn name(&self) -> &str;
 
     async fn connect_tcp(&self, target: &Address) -> io::Result<BoxStream>;
+
+    /// Open a UDP session whose first packet goes to `target`.
+    async fn connect_udp(&self, target: &Address) -> io::Result<BoxUdp> {
+        let _ = target;
+        Err(udp::unsupported(self.name()))
+    }
 
     /// For groups: the leaf outbound that would currently be used. Used for logging.
     fn resolve_chain(&self) -> Vec<String> {
@@ -48,6 +55,10 @@ impl Outbound for Direct {
     async fn connect_tcp(&self, target: &Address) -> io::Result<BoxStream> {
         Ok(Box::new(dial(&self.dns, target).await?))
     }
+
+    async fn connect_udp(&self, target: &Address) -> io::Result<BoxUdp> {
+        Ok(Arc::new(DirectUdp::new(self.dns.clone(), target).await?))
+    }
 }
 
 /// Resolve (through our DNS) and connect directly, bound to the outbound interface.
@@ -70,6 +81,10 @@ impl Outbound for Reject {
     }
 
     async fn connect_tcp(&self, target: &Address) -> io::Result<BoxStream> {
+        Err(io::Error::new(io::ErrorKind::ConnectionRefused, format!("{target} rejected by rule")))
+    }
+
+    async fn connect_udp(&self, target: &Address) -> io::Result<BoxUdp> {
         Err(io::Error::new(io::ErrorKind::ConnectionRefused, format!("{target} rejected by rule")))
     }
 }

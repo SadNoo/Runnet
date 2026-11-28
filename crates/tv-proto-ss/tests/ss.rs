@@ -84,7 +84,7 @@ fn node(method: &str, password: &str, server: SocketAddr) -> SsNode {
         port: server.port(),
         method: method.into(),
         password: password.into(),
-        udp: false,
+        udp: true,
     }
 }
 
@@ -214,4 +214,147 @@ rules:
     let mut head = [0u8; 43];
     h.read_exact(&mut head).await.unwrap();
     assert_eq!(&head[39..], b"ping");
+}
+
+// ---------------------------------------------------------------- UDP
+
+use shadowsocks::relay::udprelay::proxy_socket::ProxySocket;
+use tokio::net::UdpSocket;
+
+async fn ss_udp_server(method: &str, password: &str) -> SocketAddr {
+    let kind: CipherKind = method.parse().unwrap();
+    let cfg = ServerConfig::new("127.0.0.1:0".parse::<SocketAddr>().unwrap(), password, kind).unwrap();
+    let sock = ProxySocket::bind(SsContext::new_shared(ServerType::Server), &cfg).await.unwrap();
+    let addr = sock.local_addr().unwrap();
+    let sock = Arc::new(sock);
+    tokio::spawn(async move {
+        let mut buf = vec![0u8; 65535];
+        loop {
+            let (n, peer, target, _) = sock.recv_from(&mut buf).await.unwrap();
+            let data = buf[..n].to_vec();
+            let sock = sock.clone();
+            tokio::spawn(async move {
+                let up = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+                up.connect(target.to_string()).await.unwrap();
+                up.send(&data).await.unwrap();
+                let mut b = vec![0u8; 65535];
+                if let Ok(Ok(n)) = timeout(Duration::from_secs(2), up.recv(&mut b)).await {
+                    sock.send_to(peer, &target, &b[..n]).await.unwrap();
+                }
+            });
+        }
+    });
+    addr
+}
+
+async fn udp_echo() -> SocketAddr {
+    let s = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let addr = s.local_addr().unwrap();
+    tokio::spawn(async move {
+        let mut buf = vec![0u8; 65535];
+        loop {
+            let (n, peer) = s.recv_from(&mut buf).await.unwrap();
+            s.send_to(&buf[..n], peer).await.unwrap();
+        }
+    });
+    addr
+}
+
+#[tokio::test]
+async fn udp_all_methods() {
+    let echo = udp_echo().await;
+    for (method, password) in CASES {
+        let server = ss_udp_server(method, password).await;
+        let ob = SsOutbound::new(&node(method, password, server), dns()).unwrap();
+        let session = ob.connect_udp(&Address::Ip(echo)).await.unwrap();
+        for size in [1usize, 512, 1400, 8000] {
+            let payload: Vec<u8> = (0..size).map(|i| (i % 251) as u8).collect();
+            session.send_to(&payload, &Address::Ip(echo)).await.unwrap();
+            let mut buf = vec![0u8; 65535];
+            let (n, from) =
+                timeout(Duration::from_secs(3), session.recv_from(&mut buf)).await.expect("udp reply").unwrap();
+            assert_eq!(&buf[..n], &payload[..], "{method} size {size}");
+            assert_eq!(from, Address::Ip(echo), "{method}: reply source");
+        }
+    }
+}
+
+#[tokio::test]
+async fn udp_disabled_node() {
+    let mut n = node(CASES[0].0, CASES[0].1, "127.0.0.1:1".parse().unwrap());
+    n.udp = false;
+    let ob = SsOutbound::new(&n, dns()).unwrap();
+    let err = ob.connect_udp(&Address::Ip("1.1.1.1:53".parse().unwrap())).await.err().unwrap();
+    assert_eq!(err.kind(), std::io::ErrorKind::Unsupported);
+}
+
+/// SOCKS5 UDP ASSOCIATE: one target via SS (FINAL), one via DIRECT (rule + hosts).
+#[tokio::test]
+async fn socks5_udp_associate() {
+    let echo_ss = udp_echo().await;
+    let echo_direct = udp_echo().await;
+    let (method, password) = CASES[0];
+    let server = ss_udp_server(method, password).await;
+    let yaml = format!(
+        r#"
+version: 1
+dns:
+  hosts: {{ direct.test: 127.0.0.1 }}
+nodes:
+  - {{ name: n1, type: ss, server: "{}", port: {}, method: {method}, password: "{password}" }}
+rules:
+  - "DOMAIN,direct.test,DIRECT"
+  - "FINAL,n1"
+"#,
+        server.ip(),
+        server.port()
+    );
+    let cfg = Config::from_yaml(&yaml).unwrap();
+    let dns = Dns::new(&cfg).unwrap();
+    let tv_config::Node::Ss(n) = &cfg.config.nodes[0];
+    let nodes =
+        HashMap::from([(n.name.clone(), Arc::new(SsOutbound::new(n, dns.clone()).unwrap()) as Arc<dyn Outbound>)]);
+    let engine = Arc::new(Engine::build(&cfg, dns, nodes).unwrap());
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let inbound = listener.local_addr().unwrap();
+    tokio::spawn(tv_core::inbound::mixed::serve(listener, engine));
+
+    let mut ctl = TcpStream::connect(inbound).await.unwrap();
+    ctl.write_all(&[5, 1, 0]).await.unwrap();
+    let mut b2 = [0u8; 2];
+    ctl.read_exact(&mut b2).await.unwrap();
+    ctl.write_all(&[5, 3, 0, 1, 0, 0, 0, 0, 0, 0]).await.unwrap();
+    let mut rep = [0u8; 10];
+    ctl.read_exact(&mut rep).await.unwrap();
+    assert_eq!(rep[1], 0);
+    let relay = SocketAddr::new([rep[4], rep[5], rep[6], rep[7]].into(), u16::from_be_bytes([rep[8], rep[9]]));
+
+    let client = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let mut buf = vec![0u8; 65535];
+
+    // Via SS, IPv4 target.
+    let SocketAddr::V4(e4) = echo_ss else { panic!() };
+    let mut pkt = vec![0, 0, 0, 1];
+    pkt.extend_from_slice(&e4.ip().octets());
+    pkt.extend_from_slice(&e4.port().to_be_bytes());
+    pkt.extend_from_slice(b"via-ss");
+    client.send_to(&pkt, relay).await.unwrap();
+    let n = timeout(Duration::from_secs(3), client.recv(&mut buf)).await.expect("ss reply").unwrap();
+    assert_eq!(&buf[..n], &pkt[..], "reply carries the same header + payload");
+
+    // Via DIRECT, domain target.
+    let host = b"direct.test";
+    let mut pkt = vec![0, 0, 0, 3, host.len() as u8];
+    pkt.extend_from_slice(host);
+    pkt.extend_from_slice(&echo_direct.port().to_be_bytes());
+    pkt.extend_from_slice(b"via-direct");
+    client.send_to(&pkt, relay).await.unwrap();
+    let n = timeout(Duration::from_secs(3), client.recv(&mut buf)).await.expect("direct reply").unwrap();
+    assert_eq!(&buf[..n], &pkt[..]);
+
+    // Closing the TCP control connection ends the association.
+    drop(ctl);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    client.send_to(&pkt, relay).await.unwrap();
+    assert!(timeout(Duration::from_millis(500), client.recv(&mut buf)).await.is_err());
 }

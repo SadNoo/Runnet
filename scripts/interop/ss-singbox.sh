@@ -71,6 +71,11 @@ YAML
       echo "FAIL  $method  ${proxy%%:*}"; fail=1
     fi
   done
+  if python3 "$(dirname "$0")/socks5_udp_check.py" "$MIXED_PORT" >/dev/null; then
+    echo "PASS  $method  udp"
+  else
+    echo "FAIL  $method  udp"; fail=1
+  fi
   kill "$SB_PID" "$TV_PID" 2>/dev/null || true; wait "$SB_PID" "$TV_PID" 2>/dev/null || true
 done
 

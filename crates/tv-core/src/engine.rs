@@ -12,6 +12,7 @@ use crate::dns::Dns;
 use crate::group::Selector;
 use crate::outbound::{BoxStream, Direct, Outbound, Reject};
 use crate::router::Router;
+use crate::udp::BoxUdp;
 
 #[derive(Debug, thiserror::Error)]
 pub enum BuildError {
@@ -80,6 +81,24 @@ impl Engine {
         self.selectors.get(name)
     }
 
+    /// Route a new UDP flow by its first packet's `target`.
+    pub async fn connect_udp(&self, source: SocketAddr, inbound: &str, target: &Address) -> io::Result<UdpFlow> {
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let decision = self.router.route(target, &*self.dns).await;
+        let outbound = self.outbounds[decision.target].clone();
+        let chain = outbound.resolve_chain().join(" -> ");
+        match outbound.connect_udp(target).await {
+            Ok(session) => {
+                tracing::info!(id, %source, inbound, %target, rule = %decision.rule, via = %chain, "udp opened");
+                Ok(UdpFlow { id, session })
+            }
+            Err(e) => {
+                tracing::info!(id, %source, inbound, %target, rule = %decision.rule, via = %chain, "udp refused: {e}");
+                Err(e)
+            }
+        }
+    }
+
     /// Route `target` and open the outbound connection.
     pub async fn connect(&self, source: SocketAddr, inbound: &str, target: &Address) -> io::Result<Connection> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
@@ -97,6 +116,11 @@ impl Engine {
             }
         }
     }
+}
+
+pub struct UdpFlow {
+    pub id: u64,
+    pub session: BoxUdp,
 }
 
 pub struct Connection {

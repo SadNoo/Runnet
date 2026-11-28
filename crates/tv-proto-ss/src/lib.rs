@@ -12,12 +12,14 @@ use async_trait::async_trait;
 use shadowsocks::config::{ServerAddr, ServerConfig, ServerType};
 use shadowsocks::context::{Context as SsContext, SharedContext};
 use shadowsocks::crypto::CipherKind;
+use shadowsocks::net::UdpSocket as SsUdpSocket;
 use shadowsocks::relay::socks5::Address as SsAddress;
 use shadowsocks::relay::tcprelay::proxy_stream::ProxyClientStream;
+use shadowsocks::relay::udprelay::proxy_socket::{ProxySocket, UdpSocketType};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::time::Sleep;
 use tv_config::SsNode;
-use tv_core::{Address, BoxStream, Dns, Outbound};
+use tv_core::{Address, BoxStream, BoxUdp, Dns, Outbound, UdpSession};
 
 /// How long we wait for the client to send something before flushing the
 /// request header on its own (needed for server-speaks-first protocols such
@@ -38,6 +40,7 @@ pub struct SsOutbound {
     /// The server endpoint, dialed through our DNS + bound sockets.
     server_addr: Address,
     dns: Arc<Dns>,
+    udp: bool,
 }
 
 impl SsOutbound {
@@ -59,6 +62,7 @@ impl SsOutbound {
             server,
             server_addr: Address::domain(&node.server, node.port),
             dns,
+            udp: node.udp,
         })
     }
 }
@@ -70,13 +74,63 @@ impl Outbound for SsOutbound {
     }
 
     async fn connect_tcp(&self, target: &Address) -> io::Result<BoxStream> {
-        let target = match target {
-            Address::Ip(a) => SsAddress::SocketAddress(*a),
-            Address::Domain(h, p) => SsAddress::DomainNameAddress(h.clone(), *p),
-        };
         let tcp = tv_core::outbound::dial(&self.dns, &self.server_addr).await?;
+        let target = to_ss_addr(target);
         let stream = ProxyClientStream::from_stream(self.context.clone(), tcp, &self.server, target);
         Ok(Box::new(SsStream { inner: stream, state: FirstPacket::Pending, flush_timer: None }))
+    }
+
+    async fn connect_udp(&self, _target: &Address) -> io::Result<BoxUdp> {
+        if !self.udp {
+            return Err(tv_core::udp::unsupported(&self.name));
+        }
+        let server = match &self.server_addr {
+            Address::Ip(a) => *a,
+            Address::Domain(h, p) => {
+                let ip = *self.dns.lookup(h).await?.first().ok_or_else(|| io::Error::other("no address"))?;
+                std::net::SocketAddr::new(ip, *p)
+            }
+        };
+        let sock = tv_core::net::udp_socket(server.is_ipv6())?;
+        sock.connect(server).await?;
+        let socket = ProxySocket::from_socket(
+            UdpSocketType::Client,
+            self.context.clone(),
+            &self.server,
+            SsUdpSocket::from(sock),
+        );
+        Ok(Arc::new(SsUdp { socket }))
+    }
+}
+
+fn to_ss_addr(a: &Address) -> SsAddress {
+    match a {
+        Address::Ip(a) => SsAddress::SocketAddress(*a),
+        Address::Domain(h, p) => SsAddress::DomainNameAddress(h.clone(), *p),
+    }
+}
+
+fn from_ss_addr(a: SsAddress) -> Address {
+    match a {
+        SsAddress::SocketAddress(a) => Address::Ip(a),
+        SsAddress::DomainNameAddress(h, p) => Address::domain(&h, p),
+    }
+}
+
+struct SsUdp {
+    socket: ProxySocket<SsUdpSocket>,
+}
+
+#[async_trait]
+impl UdpSession for SsUdp {
+    async fn send_to(&self, data: &[u8], target: &Address) -> io::Result<()> {
+        self.socket.send(&to_ss_addr(target), data).await?;
+        Ok(())
+    }
+
+    async fn recv_from(&self, buf: &mut [u8]) -> io::Result<(usize, Address)> {
+        let (n, addr, _) = self.socket.recv(buf).await?;
+        Ok((n, from_ss_addr(addr)))
     }
 }
 

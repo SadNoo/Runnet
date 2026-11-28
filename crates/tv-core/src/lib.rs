@@ -11,8 +11,10 @@ pub mod inbound;
 pub mod net;
 pub mod outbound;
 pub mod router;
+pub mod udp;
 
 pub use address::Address;
 pub use dns::Dns;
 pub use engine::Engine;
 pub use outbound::{BoxStream, Outbound, ProxyStream};
+pub use udp::{BoxUdp, UdpSession};

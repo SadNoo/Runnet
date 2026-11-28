@@ -94,6 +94,10 @@ impl Default for General {
     }
 }
 
+fn yes() -> bool {
+    true
+}
+
 fn default_log_level() -> String {
     "info".into()
 }
@@ -138,8 +142,8 @@ pub struct SsNode {
     pub method: String,
     /// For 2022 ciphers: base64 key (multi-user: `iPSK:uPSK`).
     pub password: String,
-    /// Relay UDP through this node (not implemented yet, reserved).
-    #[serde(default)]
+    /// Relay UDP through this node. Set `false` if the server has UDP disabled.
+    #[serde(default = "yes")]
     pub udp: bool,
 }
 

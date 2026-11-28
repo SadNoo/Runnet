@@ -6,10 +6,11 @@ use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::{TcpListener, TcpStream, UdpSocket};
 
 use crate::address::Address;
 use crate::engine::Engine;
+use crate::udp::{MAX_DATAGRAM, UdpNat};
 
 const TAG: &str = "mixed";
 const MAX_HTTP_HEAD: usize = 16 * 1024;
@@ -20,20 +21,20 @@ pub async fn serve(listener: TcpListener, engine: Arc<Engine>) -> io::Result<()>
         let (stream, peer) = listener.accept().await?;
         let engine = engine.clone();
         tokio::spawn(async move {
-            if let Err(e) = handle(stream, peer, &engine).await {
+            if let Err(e) = handle(stream, peer, engine).await {
                 tracing::debug!(%peer, "mixed inbound: {e}");
             }
         });
     }
 }
 
-async fn handle(stream: TcpStream, peer: SocketAddr, engine: &Engine) -> io::Result<()> {
+async fn handle(stream: TcpStream, peer: SocketAddr, engine: Arc<Engine>) -> io::Result<()> {
     stream.set_nodelay(true)?;
     let mut first = [0u8; 1];
     if stream.peek(&mut first).await? == 0 {
         return Ok(());
     }
-    if first[0] == 0x05 { socks5(stream, peer, engine).await } else { http(stream, peer, engine).await }
+    if first[0] == 0x05 { socks5(stream, peer, engine).await } else { http(stream, peer, &engine).await }
 }
 
 // ---------------------------------------------------------------- SOCKS5
@@ -46,7 +47,7 @@ const REP_REFUSED: u8 = 0x05;
 const REP_CMD_UNSUPPORTED: u8 = 0x07;
 const REP_ATYP_UNSUPPORTED: u8 = 0x08;
 
-async fn socks5(mut s: TcpStream, peer: SocketAddr, engine: &Engine) -> io::Result<()> {
+async fn socks5(mut s: TcpStream, peer: SocketAddr, engine: Arc<Engine>) -> io::Result<()> {
     // Greeting: VER NMETHODS METHODS...
     let mut head = [0u8; 2];
     s.read_exact(&mut head).await?;
@@ -89,10 +90,13 @@ async fn socks5(mut s: TcpStream, peer: SocketAddr, engine: &Engine) -> io::Resu
             return Err(invalid("socks5: unsupported address type"));
         }
     };
-    if req[1] != 0x01 {
-        // UDP ASSOCIATE arrives together with UDP relay support.
-        reply(&mut s, REP_CMD_UNSUPPORTED).await?;
-        return Err(invalid("socks5: only CONNECT is supported"));
+    match req[1] {
+        0x01 => {}
+        0x03 => return udp_associate(s, peer, engine).await,
+        _ => {
+            reply(&mut s, REP_CMD_UNSUPPORTED).await?;
+            return Err(invalid("socks5: only CONNECT and UDP ASSOCIATE are supported"));
+        }
     }
 
     match engine.connect(peer, TAG, &target).await {
@@ -104,6 +108,104 @@ async fn socks5(mut s: TcpStream, peer: SocketAddr, engine: &Engine) -> io::Resu
         Err(e) => {
             reply(&mut s, socks_error_code(&e)).await?;
             Ok(())
+        }
+    }
+}
+
+/// UDP ASSOCIATE: relay datagrams until the controlling TCP connection closes.
+async fn udp_associate(mut s: TcpStream, peer: SocketAddr, engine: Arc<Engine>) -> io::Result<()> {
+    // Bind on the address the client reached us on, so it can reach the relay.
+    let udp = Arc::new(UdpSocket::bind((s.local_addr()?.ip(), 0)).await?);
+    let bound = udp.local_addr()?;
+    let mut rep = vec![0x05, REP_OK, 0x00];
+    encode_addr(&mut rep, &Address::Ip(bound));
+    s.write_all(&rep).await?;
+    tracing::debug!(%peer, %bound, "socks5 udp associate");
+
+    let (nat, mut replies) = UdpNat::new(engine, TAG);
+    let writer = {
+        let udp = udp.clone();
+        tokio::spawn(async move {
+            while let Some((client, target, data)) = replies.recv().await {
+                let mut pkt = Vec::with_capacity(data.len() + 22);
+                pkt.extend_from_slice(&[0, 0, 0]);
+                encode_addr(&mut pkt, &target);
+                pkt.extend_from_slice(&data);
+                let _ = udp.send_to(&pkt, client).await;
+            }
+        })
+    };
+
+    let mut tcp_buf = [0u8; 64];
+    let mut buf = vec![0u8; MAX_DATAGRAM];
+    loop {
+        tokio::select! {
+            r = s.read(&mut tcp_buf) => match r {
+                Ok(0) | Err(_) => break,
+                Ok(_) => continue,
+            },
+            r = udp.recv_from(&mut buf) => {
+                let (n, client) = r?;
+                // Only the client that opened the association may use it.
+                if client.ip() != peer.ip() {
+                    continue;
+                }
+                match decode_udp_header(&buf[..n]) {
+                    Some((target, offset)) => nat.send(client, target, &buf[offset..n]).await,
+                    None => tracing::debug!(%client, "socks5 udp: bad or fragmented packet dropped"),
+                }
+            }
+        }
+    }
+    writer.abort();
+    Ok(())
+}
+
+/// `RSV(2) FRAG(1) ATYP ADDR PORT DATA` → (target, data offset). Fragments are not supported.
+fn decode_udp_header(p: &[u8]) -> Option<(Address, usize)> {
+    if p.len() < 4 || p[2] != 0 {
+        return None;
+    }
+    match p[3] {
+        0x01 if p.len() >= 10 => {
+            let ip = Ipv4Addr::new(p[4], p[5], p[6], p[7]);
+            Some((Address::Ip(SocketAddr::new(ip.into(), u16::from_be_bytes([p[8], p[9]]))), 10))
+        }
+        0x04 if p.len() >= 22 => {
+            let ip = Ipv6Addr::from(<[u8; 16]>::try_from(&p[4..20]).ok()?);
+            Some((Address::Ip(SocketAddr::new(ip.into(), u16::from_be_bytes([p[20], p[21]]))), 22))
+        }
+        0x03 if p.len() >= 5 => {
+            let len = p[4] as usize;
+            let end = 5 + len;
+            if p.len() < end + 2 {
+                return None;
+            }
+            let host = std::str::from_utf8(&p[5..end]).ok()?;
+            Some((Address::domain(host, u16::from_be_bytes([p[end], p[end + 1]])), end + 2))
+        }
+        _ => None,
+    }
+}
+
+fn encode_addr(out: &mut Vec<u8>, a: &Address) {
+    match a {
+        Address::Ip(SocketAddr::V4(v4)) => {
+            out.push(0x01);
+            out.extend_from_slice(&v4.ip().octets());
+            out.extend_from_slice(&v4.port().to_be_bytes());
+        }
+        Address::Ip(SocketAddr::V6(v6)) => {
+            out.push(0x04);
+            out.extend_from_slice(&v6.ip().octets());
+            out.extend_from_slice(&v6.port().to_be_bytes());
+        }
+        Address::Domain(h, p) => {
+            let h = &h.as_bytes()[..h.len().min(255)];
+            out.push(0x03);
+            out.push(h.len() as u8);
+            out.extend_from_slice(h);
+            out.extend_from_slice(&p.to_be_bytes());
         }
     }
 }
@@ -239,6 +341,24 @@ fn invalid(msg: impl Into<String>) -> io::Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn udp_header_roundtrip() {
+        for a in [
+            Address::Ip("1.2.3.4:53".parse().unwrap()),
+            Address::Ip("[2001:db8::1]:443".parse().unwrap()),
+            Address::Domain("example.com".into(), 8080),
+        ] {
+            let mut p = vec![0, 0, 0];
+            encode_addr(&mut p, &a);
+            p.extend_from_slice(b"data");
+            let (got, off) = decode_udp_header(&p).unwrap();
+            assert_eq!(got, a);
+            assert_eq!(&p[off..], b"data");
+        }
+        assert!(decode_udp_header(&[0, 0, 1, 1, 1, 2, 3, 4, 0, 53]).is_none(), "fragments rejected");
+        assert!(decode_udp_header(&[0, 0, 0, 3, 10, b'a']).is_none(), "truncated domain");
+    }
 
     #[test]
     fn absolute_uri() {
