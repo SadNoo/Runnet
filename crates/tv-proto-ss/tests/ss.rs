@@ -1,0 +1,210 @@
+//! End-to-end: tv SS outbound <-> shadowsocks-rust server <-> local targets.
+
+use std::collections::HashMap;
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::time::Duration;
+
+use shadowsocks::config::{ServerConfig, ServerType};
+use shadowsocks::context::Context as SsContext;
+use shadowsocks::crypto::CipherKind;
+use shadowsocks::relay::tcprelay::proxy_listener::ProxyListener;
+use tokio::io::{AsyncReadExt, AsyncWriteExt, copy_bidirectional};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::time::timeout;
+use tv_config::{Config, SsNode};
+use tv_core::{Address, Engine, Outbound};
+use tv_proto_ss::SsOutbound;
+
+const CASES: &[(&str, &str)] = &[
+    ("2022-blake3-aes-128-gcm", "KXjU/wu5xCpZ+AHKBRGerw=="),
+    ("2022-blake3-aes-256-gcm", "WkNs8ui2MqnUQqsNoS2K2TRf/A203aShVM/QYvIu8Rs="),
+    ("2022-blake3-chacha20-poly1305", "WkNs8ui2MqnUQqsNoS2K2TRf/A203aShVM/QYvIu8Rs="),
+    ("aes-128-gcm", "legacy-password"),
+    ("chacha20-ietf-poly1305", "legacy-password"),
+];
+
+async fn ss_server(method: &str, password: &str) -> SocketAddr {
+    let kind: CipherKind = method.parse().unwrap();
+    let cfg = ServerConfig::new("127.0.0.1:0".parse::<SocketAddr>().unwrap(), password, kind).unwrap();
+    let listener = ProxyListener::bind(SsContext::new_shared(ServerType::Server), &cfg).await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        loop {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            tokio::spawn(async move {
+                let target = stream.handshake().await.unwrap();
+                let mut upstream = TcpStream::connect(target.to_string()).await.unwrap();
+                let _ = copy_bidirectional(&mut stream, &mut upstream).await;
+            });
+        }
+    });
+    addr
+}
+
+async fn echo_server() -> SocketAddr {
+    let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = l.local_addr().unwrap();
+    tokio::spawn(async move {
+        loop {
+            let (mut s, _) = l.accept().await.unwrap();
+            tokio::spawn(async move {
+                let (mut r, mut w) = s.split();
+                let _ = tokio::io::copy(&mut r, &mut w).await;
+            });
+        }
+    });
+    addr
+}
+
+/// Sends a banner before reading anything, like SSH / SMTP.
+async fn banner_server() -> SocketAddr {
+    let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = l.local_addr().unwrap();
+    tokio::spawn(async move {
+        loop {
+            let (mut s, _) = l.accept().await.unwrap();
+            tokio::spawn(async move {
+                s.write_all(b"SSH-2.0-banner\r\n").await.unwrap();
+                tokio::time::sleep(Duration::from_secs(5)).await;
+            });
+        }
+    });
+    addr
+}
+
+fn node(method: &str, password: &str, server: SocketAddr) -> SsNode {
+    SsNode {
+        name: "ss".into(),
+        server: server.ip().to_string(),
+        port: server.port(),
+        method: method.into(),
+        password: password.into(),
+        udp: false,
+    }
+}
+
+#[tokio::test]
+async fn echo_all_methods() {
+    let echo = echo_server().await;
+    for (method, password) in CASES {
+        let server = ss_server(method, password).await;
+        let ob = SsOutbound::new(&node(method, password, server)).unwrap();
+        let mut s = ob.connect_tcp(&Address::Ip(echo)).await.unwrap();
+
+        let payload: Vec<u8> = (0..1_000_000u32).map(|i| (i * 31 % 251) as u8).collect();
+        let (mut r, mut w) = tokio::io::split(&mut s);
+        let send = async {
+            w.write_all(&payload).await.unwrap();
+            w.flush().await.unwrap();
+        };
+        let mut got = vec![0u8; payload.len()];
+        let recv = r.read_exact(&mut got);
+        let (_, res) = tokio::join!(send, recv);
+        res.unwrap();
+        assert!(got == payload, "{method}: payload mismatch");
+    }
+}
+
+#[tokio::test]
+async fn server_speaks_first() {
+    let banner = banner_server().await;
+    let (method, password) = CASES[0];
+    let server = ss_server(method, password).await;
+    let ob = SsOutbound::new(&node(method, password, server)).unwrap();
+    let mut s = ob.connect_tcp(&Address::Ip(banner)).await.unwrap();
+    let mut buf = [0u8; 16];
+    timeout(Duration::from_secs(3), s.read_exact(&mut buf)).await.expect("banner never arrived").unwrap();
+    assert_eq!(&buf, b"SSH-2.0-banner\r\n");
+}
+
+#[tokio::test]
+async fn wrong_key_fails() {
+    let echo = echo_server().await;
+    let server = ss_server(CASES[0].0, CASES[0].1).await;
+    let ob = SsOutbound::new(&node(CASES[0].0, "AAAAAAAAAAAAAAAAAAAAAA==", server)).unwrap();
+    let mut s = ob.connect_tcp(&Address::Ip(echo)).await.unwrap();
+    s.write_all(b"hello").await.unwrap();
+    let mut buf = [0u8; 5];
+    let r = timeout(Duration::from_secs(3), s.read_exact(&mut buf)).await;
+    assert!(!matches!(r, Ok(Ok(_))), "data must not pass with a wrong key");
+}
+
+/// Full path: SOCKS5 and HTTP CONNECT -> mixed inbound -> rules -> select group -> SS.
+#[tokio::test]
+async fn mixed_inbound_through_engine() {
+    let echo = echo_server().await;
+    let (method, password) = CASES[0];
+    let server = ss_server(method, password).await;
+    let yaml = format!(
+        r#"
+version: 1
+nodes:
+  - {{ name: n1, type: ss, server: "{}", port: {}, method: {method}, password: "{password}" }}
+groups:
+  - {{ name: Proxy, type: select, use: [n1, DIRECT] }}
+rules:
+  - "DOMAIN,blocked.test,REJECT"
+  - "FINAL,Proxy"
+"#,
+        server.ip(),
+        server.port()
+    );
+    let cfg = Config::from_yaml(&yaml).unwrap();
+    let ss = cfg.config.nodes.iter().map(|n| match n {
+        tv_config::Node::Ss(n) => (n.name.clone(), Arc::new(SsOutbound::new(n).unwrap()) as Arc<dyn Outbound>),
+    });
+    let engine = Arc::new(Engine::build(&cfg, ss.collect::<HashMap<_, _>>()).unwrap());
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let inbound = listener.local_addr().unwrap();
+    tokio::spawn(tv_core::inbound::mixed::serve(listener, engine.clone()));
+
+    // SOCKS5 CONNECT to the echo server.
+    let mut s = TcpStream::connect(inbound).await.unwrap();
+    s.write_all(&[5, 1, 0]).await.unwrap();
+    let mut b2 = [0u8; 2];
+    s.read_exact(&mut b2).await.unwrap();
+    assert_eq!(b2, [5, 0]);
+    let SocketAddr::V4(e4) = echo else { panic!() };
+    let mut req = vec![5, 1, 0, 1];
+    req.extend_from_slice(&e4.ip().octets());
+    req.extend_from_slice(&e4.port().to_be_bytes());
+    s.write_all(&req).await.unwrap();
+    let mut rep = [0u8; 10];
+    s.read_exact(&mut rep).await.unwrap();
+    assert_eq!(rep[1], 0, "socks5 reply");
+    s.write_all(b"via-socks").await.unwrap();
+    let mut got = [0u8; 9];
+    s.read_exact(&mut got).await.unwrap();
+    assert_eq!(&got, b"via-socks");
+
+    // HTTP CONNECT.
+    let mut h = TcpStream::connect(inbound).await.unwrap();
+    h.write_all(format!("CONNECT {echo} HTTP/1.1\r\nHost: {echo}\r\n\r\nearly").as_bytes()).await.unwrap();
+    let mut head = [0u8; 39];
+    h.read_exact(&mut head).await.unwrap();
+    assert_eq!(&head, b"HTTP/1.1 200 Connection Established\r\n\r\n");
+    let mut got = [0u8; 5];
+    h.read_exact(&mut got).await.unwrap();
+    assert_eq!(&got, b"early", "bytes sent right after the CONNECT head must be forwarded");
+
+    // REJECT rule via SOCKS5 domain address.
+    let mut s = TcpStream::connect(inbound).await.unwrap();
+    s.write_all(&[5, 1, 0]).await.unwrap();
+    s.read_exact(&mut b2).await.unwrap();
+    let host = b"blocked.test";
+    let mut req = vec![5, 1, 0, 3, host.len() as u8];
+    req.extend_from_slice(host);
+    req.extend_from_slice(&80u16.to_be_bytes());
+    s.write_all(&req).await.unwrap();
+    s.read_exact(&mut rep).await.unwrap();
+    assert_eq!(rep[1], 5, "REJECT maps to 'connection refused'");
+
+    // Switching the group to DIRECT keeps working.
+    assert!(engine.selector("Proxy").unwrap().select("DIRECT"));
+    let mut h = TcpStream::connect(inbound).await.unwrap();
+    h.write_all(format!("CONNECT {echo} HTTP/1.1\r\n\r\nping").as_bytes()).await.unwrap();
+    let mut head = [0u8; 43];
+    h.read_exact(&mut head).await.unwrap();
+    assert_eq!(&head[39..], b"ping");
+}

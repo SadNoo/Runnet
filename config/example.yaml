@@ -1,0 +1,46 @@
+# testv 配置示例（schema version 1）
+#
+# 校验：  tv check -c config/example.yaml
+# 运行：  tv run   -c config/example.yaml
+# 补全：  tv schema > testv.schema.json
+#         VS Code 安装 YAML 扩展后，在文件第一行写：
+#         # yaml-language-server: $schema=./testv.schema.json
+#
+# 当前已实现：mixed 入站（HTTP + SOCKS5）、SS 节点、select 组、
+#             DOMAIN / DOMAIN-SUFFIX / DOMAIN-KEYWORD / IP-CIDR / FINAL 规则。
+# 未知字段会直接报错，拼写错误不会被悄悄忽略。
+
+version: 1
+
+general:
+  log-level: info             # trace / debug / info / warn / error
+  mixed:                      # HTTP 代理 + SOCKS5 共用一个端口
+    listen: 127.0.0.1
+    port: 7890
+
+nodes:
+  # SS-2022：password 是 base64 编码的密钥，长度要和加密方法匹配
+  #   aes-128 用 16 字节：openssl rand -base64 16
+  #   aes-256 / chacha20 用 32 字节：openssl rand -base64 32
+  - name: hk-ss
+    type: ss
+    server: hk.example.com
+    port: 443
+    method: 2022-blake3-aes-128-gcm
+    password: "KXjU/wu5xCpZ+AHKBRGerw=="
+
+  # 也支持旧版 AEAD：aes-128-gcm / aes-256-gcm / chacha20-ietf-poly1305
+  - { name: jp-ss, type: ss, server: 203.0.113.10, port: 8388, method: chacha20-ietf-poly1305, password: "my-password" }
+
+groups:
+  # select：手动选择，第一个成员是默认值
+  - { name: Proxy, type: select, use: [hk-ss, jp-ss, DIRECT] }
+
+rules:
+  # 从上往下匹配，第一条命中的生效
+  - "DOMAIN-KEYWORD,adservice,REJECT"
+  - "DOMAIN-SUFFIX,google.com,Proxy"
+  - "DOMAIN-SUFFIX,cn,DIRECT"
+  - "IP-CIDR,192.168.0.0/16,DIRECT,no-resolve"   # no-resolve：域名请求不为这条规则做 DNS 解析
+  - "IP-CIDR,10.0.0.0/8,DIRECT,no-resolve"
+  - "FINAL,Proxy"                                # 兜底规则，必须放最后（省略时默认 DIRECT）

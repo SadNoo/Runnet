@@ -1,0 +1,49 @@
+# Third-Party Notices / 第三方声明
+
+testv 本身以 MIT 许可证发布（见 [LICENSE](LICENSE)）。本文件列出项目**直接使用的开源代码**以及**设计和协议上参考过的项目**。
+
+## 1. 直接使用的库（会被编译进程序）
+
+下面只列核心依赖。完整的依赖清单（含间接依赖，共约 190 个 crate）见 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)，由 `scripts/gen-third-party.py` 自动生成。目前所有依赖都是宽松许可证（MIT / Apache-2.0 / BSD / ISC / Unicode / CC0 等），没有 GPL 依赖。
+
+| 项目 | 用途 | 许可证 | 地址 |
+|---|---|---|---|
+| shadowsocks (shadowsocks-rust) | SS AEAD / AEAD-2022 客户端加解密与流封装 | MIT | https://github.com/shadowsocks/shadowsocks-rust |
+| shadowsocks-crypto | SS 加密算法 | MIT | https://github.com/shadowsocks/shadowsocks-crypto |
+| tokio | 异步运行时 | MIT | https://github.com/tokio-rs/tokio |
+| aws-lc-rs | 加密后端（经 shadowsocks-crypto 引入） | ISC AND Apache-2.0 等 | https://github.com/aws/aws-lc-rs |
+| serde / serde_json | 序列化 | MIT OR Apache-2.0 | https://github.com/serde-rs/serde |
+| serde_yaml_ng | YAML 解析 | MIT | https://github.com/acatton/serde-yaml-ng |
+| schemars | 生成配置 JSON Schema | MIT | https://github.com/GREsau/schemars |
+| httparse | HTTP 代理请求解析 | MIT OR Apache-2.0 | https://github.com/seanmonstar/httparse |
+| ipnet | CIDR 规则 | MIT OR Apache-2.0 | https://github.com/krisprice/ipnet |
+| clap | 命令行 | MIT OR Apache-2.0 | https://github.com/clap-rs/clap |
+| tracing / tracing-subscriber | 日志 | MIT | https://github.com/tokio-rs/tracing |
+| anyhow / thiserror / async-trait | 错误处理、异步 trait | MIT OR Apache-2.0 | https://github.com/dtolnay |
+
+## 2. 参考的项目与规范（没有复制代码）
+
+下面这些项目用来参考架构设计、配置格式或协议规范。**本仓库没有复制它们的源代码**。其中 GPL 项目只看文档和行为，不搬代码。
+
+| 项目 | 参考了什么 | 许可证 | 地址 |
+|---|---|---|---|
+| SIP022 (Shadowsocks 2022) | AEAD-2022 协议规范 | — | https://github.com/Shadowsocks-NET/shadowsocks-specs |
+| Shadowsocks AEAD 规范 | AEAD 协议规范 | — | https://shadowsocks.org/doc/aead.html |
+| sing-box | 整体架构（inbound / outbound / endpoint）、TUN 栈模式、规则集设计；**也用作互通测试的服务端** | GPL-3.0-or-later | https://github.com/SagerNet/sing-box |
+| mihomo (Clash.Meta) | Clash 配置格式、规则语法、Clash 控制 API | GPL-3.0 | https://github.com/MetaCubeX/mihomo |
+| Clash (原版) | 配置格式、策略组概念 | GPL-3.0 | https://github.com/Dreamacro/clash（已归档） |
+| Surge | 规则行语法（`TYPE,VALUE,POLICY`）、功能设计参考；仅做配置格式兼容 | 闭源商业软件 | https://nssurge.com |
+| Xray-core | VLESS / REALITY / Vision 协议行为参考（规划中） | MPL-2.0 | https://github.com/XTLS/Xray-core |
+
+## 3. 规划中、接入时需要补充声明的项目
+
+| 项目 | 计划用途 | 许可证（接入时核实） |
+|---|---|---|
+| Tailscale (tsnet / libtailscale) | 内嵌 Tailscale 端点 | BSD-3-Clause |
+| quinn | Hysteria2 的 QUIC 实现 | MIT OR Apache-2.0 |
+| Hysteria | Hysteria2 协议规范 | MIT |
+| uTLS | REALITY 过渡期 TLS 指纹（Go 桥接） | BSD-3-Clause |
+| anytls-go | AnyTLS 协议规范 | 待核实 |
+| mieru | Mieru 协议规范 | 待核实（可能是 GPL-3.0，只能参考规范） |
+
+> 名称说明：Surge、Clash、sing-box 等名称和商标归各自所有者。本项目和它们没有关联，只是兼容它们的配置格式。

@@ -1,0 +1,337 @@
+//! Configuration model for testv.
+//!
+//! The YAML file is the single source of truth. Every platform core reads the
+//! same document; platform specific tweaks will live under `platform.*`.
+//!
+//! Parsing is strict on purpose: unknown fields are an error, so a typo never
+//! silently turns a setting off.
+
+pub mod rule;
+
+use std::collections::{HashMap, HashSet};
+use std::net::{IpAddr, Ipv4Addr};
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+pub use rule::{Rule, RuleKind};
+
+/// Names that are always available as rule targets / group members.
+pub const BUILTIN_OUTBOUNDS: [&str; 2] = ["DIRECT", "REJECT"];
+
+pub const CURRENT_VERSION: u32 = 1;
+
+#[derive(Debug, thiserror::Error)]
+pub enum ConfigError {
+    #[error("yaml: {0}")]
+    Yaml(#[from] serde_yaml_ng::Error),
+    #[error("unsupported config version {0} (this build understands version {CURRENT_VERSION})")]
+    Version(u32),
+    #[error("duplicate name `{0}` (node and group names must be unique)")]
+    DuplicateName(String),
+    #[error("`{0}` is a builtin outbound and cannot be redefined")]
+    ReservedName(String),
+    #[error("group `{group}` references unknown member `{member}`")]
+    UnknownMember { group: String, member: String },
+    #[error("group `{0}` has no members")]
+    EmptyGroup(String),
+    #[error("group cycle detected: {0}")]
+    GroupCycle(String),
+    #[error("rule #{index} `{text}`: {reason}")]
+    Rule { index: usize, text: String, reason: String },
+    #[error("node `{name}`: {reason}")]
+    Node { name: String, reason: String },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub struct Config {
+    /// Config schema version. Currently `1`.
+    pub version: u32,
+    #[serde(default)]
+    pub general: General,
+    #[serde(default)]
+    pub nodes: Vec<Node>,
+    #[serde(default)]
+    pub groups: Vec<Group>,
+    /// Ordered rule list, first match wins, e.g. `"DOMAIN-SUFFIX,google.com,Proxy"`.
+    /// A trailing `FINAL,<target>` is recommended; without it unmatched traffic goes DIRECT.
+    #[serde(default)]
+    pub rules: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub struct General {
+    /// trace / debug / info / warn / error
+    #[serde(default = "default_log_level")]
+    pub log_level: String,
+    /// Mixed HTTP + SOCKS5 inbound on one port.
+    #[serde(default)]
+    pub mixed: Option<MixedInbound>,
+}
+
+impl Default for General {
+    fn default() -> Self {
+        Self { log_level: default_log_level(), mixed: None }
+    }
+}
+
+fn default_log_level() -> String {
+    "info".into()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub struct MixedInbound {
+    #[serde(default = "default_listen")]
+    pub listen: IpAddr,
+    pub port: u16,
+}
+
+fn default_listen() -> IpAddr {
+    IpAddr::V4(Ipv4Addr::LOCALHOST)
+}
+
+/// A proxy server. The `type` field selects the protocol.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "type", rename_all = "kebab-case")]
+pub enum Node {
+    /// Shadowsocks (AEAD and AEAD-2022 ciphers).
+    Ss(SsNode),
+}
+
+impl Node {
+    pub fn name(&self) -> &str {
+        match self {
+            Node::Ss(n) => &n.name,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub struct SsNode {
+    pub name: String,
+    /// Hostname or IP address of the server.
+    pub server: String,
+    pub port: u16,
+    /// e.g. `2022-blake3-aes-128-gcm`, `2022-blake3-aes-256-gcm`,
+    /// `2022-blake3-chacha20-poly1305`, `aes-128-gcm`, `chacha20-ietf-poly1305`.
+    pub method: String,
+    /// For 2022 ciphers: base64 key (multi-user: `iPSK:uPSK`).
+    pub password: String,
+    /// Relay UDP through this node (not implemented yet, reserved).
+    #[serde(default)]
+    pub udp: bool,
+}
+
+/// A policy group. It behaves like an outbound and can be used in rules.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "type", rename_all = "kebab-case")]
+pub enum Group {
+    /// Manually selected member; the first one is the default.
+    Select(SelectGroup),
+}
+
+impl Group {
+    pub fn name(&self) -> &str {
+        match self {
+            Group::Select(g) => &g.name,
+        }
+    }
+    pub fn members(&self) -> &[String] {
+        match self {
+            Group::Select(g) => &g.members,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub struct SelectGroup {
+    pub name: String,
+    /// Node names, group names, `DIRECT` or `REJECT`.
+    #[serde(rename = "use")]
+    pub members: Vec<String>,
+}
+
+/// A config that passed validation, with rules already parsed.
+#[derive(Debug, Clone)]
+pub struct Validated {
+    pub config: Config,
+    pub rules: Vec<Rule>,
+}
+
+impl Config {
+    pub fn from_yaml(text: &str) -> Result<Validated, ConfigError> {
+        let config: Config = serde_yaml_ng::from_str(text)?;
+        config.validate()
+    }
+
+    pub fn validate(self) -> Result<Validated, ConfigError> {
+        if self.version != CURRENT_VERSION {
+            return Err(ConfigError::Version(self.version));
+        }
+
+        let mut names: HashSet<&str> = HashSet::new();
+        for name in self.nodes.iter().map(Node::name).chain(self.groups.iter().map(Group::name)) {
+            if BUILTIN_OUTBOUNDS.contains(&name) {
+                return Err(ConfigError::ReservedName(name.into()));
+            }
+            if !names.insert(name) {
+                return Err(ConfigError::DuplicateName(name.into()));
+            }
+        }
+        let known = |n: &str| BUILTIN_OUTBOUNDS.contains(&n) || names.contains(n);
+
+        for node in &self.nodes {
+            match node {
+                Node::Ss(n) if n.server.is_empty() => {
+                    return Err(ConfigError::Node { name: n.name.clone(), reason: "server is empty".into() });
+                }
+                Node::Ss(_) => {}
+            }
+        }
+
+        for group in &self.groups {
+            if group.members().is_empty() {
+                return Err(ConfigError::EmptyGroup(group.name().into()));
+            }
+            for m in group.members() {
+                if !known(m) {
+                    return Err(ConfigError::UnknownMember { group: group.name().into(), member: m.clone() });
+                }
+            }
+        }
+        check_group_cycles(&self.groups)?;
+
+        let mut rules = Vec::with_capacity(self.rules.len() + 1);
+        for (i, text) in self.rules.iter().enumerate() {
+            let index = i + 1;
+            let rule = Rule::parse(text).map_err(|reason| ConfigError::Rule { index, text: text.clone(), reason })?;
+            if !known(&rule.target) {
+                return Err(ConfigError::Rule {
+                    index,
+                    text: text.clone(),
+                    reason: format!("unknown target `{}`", rule.target),
+                });
+            }
+            if matches!(rule.kind, RuleKind::Final) && index != self.rules.len() {
+                return Err(ConfigError::Rule {
+                    index,
+                    text: text.clone(),
+                    reason: "FINAL must be the last rule".into(),
+                });
+            }
+            rules.push(rule);
+        }
+        if !matches!(rules.last(), Some(Rule { kind: RuleKind::Final, .. })) {
+            rules.push(Rule { kind: RuleKind::Final, target: "DIRECT".into() });
+        }
+
+        Ok(Validated { config: self, rules })
+    }
+}
+
+fn check_group_cycles(groups: &[Group]) -> Result<(), ConfigError> {
+    let by_name: HashMap<&str, &Group> = groups.iter().map(|g| (g.name(), g)).collect();
+    // 0 = unvisited, 1 = on stack, 2 = done
+    let mut state: HashMap<&str, u8> = HashMap::new();
+
+    fn visit<'a>(
+        name: &'a str,
+        by_name: &HashMap<&'a str, &'a Group>,
+        state: &mut HashMap<&'a str, u8>,
+        path: &mut Vec<&'a str>,
+    ) -> Result<(), ConfigError> {
+        match state.get(name) {
+            Some(2) => return Ok(()),
+            Some(1) => {
+                path.push(name);
+                return Err(ConfigError::GroupCycle(path.join(" -> ")));
+            }
+            _ => {}
+        }
+        let Some(group) = by_name.get(name) else { return Ok(()) };
+        state.insert(name, 1);
+        path.push(name);
+        for m in group.members() {
+            visit(m, by_name, state, path)?;
+        }
+        path.pop();
+        state.insert(name, 2);
+        Ok(())
+    }
+
+    for g in groups {
+        visit(g.name(), &by_name, &mut state, &mut Vec::new())?;
+    }
+    Ok(())
+}
+
+/// JSON Schema for editor completion / validation of the YAML file.
+pub fn json_schema() -> serde_json::Value {
+    serde_json::to_value(schemars::schema_for!(Config)).expect("schema serializes")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SAMPLE: &str = r#"
+version: 1
+general:
+  mixed: { port: 7890 }
+nodes:
+  - { name: hk, type: ss, server: 1.2.3.4, port: 443, method: 2022-blake3-aes-128-gcm, password: "AAAAAAAAAAAAAAAAAAAAAA==" }
+groups:
+  - { name: Proxy, type: select, use: [hk, DIRECT] }
+rules:
+  - "DOMAIN-SUFFIX,google.com,Proxy"
+  - "IP-CIDR,10.0.0.0/8,DIRECT,no-resolve"
+  - "FINAL,Proxy"
+"#;
+
+    #[test]
+    fn parses_sample() {
+        let v = Config::from_yaml(SAMPLE).unwrap();
+        assert_eq!(v.config.nodes.len(), 1);
+        assert_eq!(v.rules.len(), 3);
+        assert_eq!(v.config.general.mixed.unwrap().port, 7890);
+    }
+
+    #[test]
+    fn rejects_unknown_field() {
+        let bad = SAMPLE.replace("port: 443,", "port: 443, pasword: x,");
+        assert!(Config::from_yaml(&bad).is_err());
+    }
+
+    #[test]
+    fn rejects_unknown_target() {
+        let bad = SAMPLE.replace("FINAL,Proxy", "FINAL,Nope");
+        assert!(matches!(Config::from_yaml(&bad), Err(ConfigError::Rule { .. })));
+    }
+
+    #[test]
+    fn rejects_cycle() {
+        let bad = SAMPLE.replace(
+            "groups:\n  - { name: Proxy, type: select, use: [hk, DIRECT] }",
+            "groups:\n  - { name: Proxy, type: select, use: [B] }\n  - { name: B, type: select, use: [Proxy] }",
+        );
+        assert!(matches!(Config::from_yaml(&bad), Err(ConfigError::GroupCycle(_))));
+    }
+
+    #[test]
+    fn implicit_final_direct() {
+        let v = Config::from_yaml("version: 1\nrules: []\n").unwrap();
+        assert_eq!(v.rules.len(), 1);
+        assert_eq!(v.rules[0].target, "DIRECT");
+    }
+
+    #[test]
+    fn schema_builds() {
+        let s = json_schema();
+        assert!(s.to_string().contains("2022-blake3"));
+    }
+}

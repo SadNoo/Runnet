@@ -1,0 +1,15 @@
+//! testv core: routing engine, outbound abstraction and inbounds.
+//!
+//! Protocol crates (`tv-proto-*`) implement [`Outbound`]; the binary wires them
+//! into an [`Engine`] together with the rules from `tv-config`.
+
+pub mod address;
+pub mod engine;
+pub mod group;
+pub mod inbound;
+pub mod outbound;
+pub mod router;
+
+pub use address::Address;
+pub use engine::Engine;
+pub use outbound::{BoxStream, Outbound, ProxyStream};
