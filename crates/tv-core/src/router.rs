@@ -23,6 +23,15 @@ pub trait Resolve {
     fn resolve(&self, host: &str, port: u16) -> impl Future<Output = Vec<IpAddr>> + Send;
 }
 
+/// For rule sets without IP rules (DNS routing): never resolves.
+pub struct NoResolve;
+
+impl Resolve for NoResolve {
+    async fn resolve(&self, _: &str, _: u16) -> Vec<IpAddr> {
+        Vec::new()
+    }
+}
+
 /// System resolver (getaddrinfo via tokio).
 pub struct SystemResolver;
 

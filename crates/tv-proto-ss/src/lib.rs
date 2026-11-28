@@ -4,6 +4,7 @@
 use std::io;
 use std::pin::Pin;
 use std::str::FromStr;
+use std::sync::Arc;
 use std::task::{Context, Poll, ready};
 use std::time::Duration;
 
@@ -16,7 +17,7 @@ use shadowsocks::relay::tcprelay::proxy_stream::ProxyClientStream;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::time::Sleep;
 use tv_config::SsNode;
-use tv_core::{Address, BoxStream, Outbound};
+use tv_core::{Address, BoxStream, Dns, Outbound};
 
 /// How long we wait for the client to send something before flushing the
 /// request header on its own (needed for server-speaks-first protocols such
@@ -34,10 +35,13 @@ pub struct SsOutbound {
     name: String,
     context: SharedContext,
     server: ServerConfig,
+    /// The server endpoint, dialed through our DNS + bound sockets.
+    server_addr: Address,
+    dns: Arc<Dns>,
 }
 
 impl SsOutbound {
-    pub fn new(node: &SsNode) -> io::Result<Self> {
+    pub fn new(node: &SsNode, dns: Arc<Dns>) -> io::Result<Self> {
         let method = CipherKind::from_str(&node.method)
             .map_err(|_| invalid(format!("node `{}`: unknown method `{}`", node.name, node.method)))?;
         if !(method.is_aead() || method.is_aead_2022()) {
@@ -49,7 +53,13 @@ impl SsOutbound {
         };
         let server = ServerConfig::new(addr, node.password.clone(), method)
             .map_err(|e| invalid(format!("node `{}`: {e}", node.name)))?;
-        Ok(Self { name: node.name.clone(), context: SsContext::new_shared(ServerType::Local), server })
+        Ok(Self {
+            name: node.name.clone(),
+            context: SsContext::new_shared(ServerType::Local),
+            server,
+            server_addr: Address::domain(&node.server, node.port),
+            dns,
+        })
     }
 }
 
@@ -64,8 +74,8 @@ impl Outbound for SsOutbound {
             Address::Ip(a) => SsAddress::SocketAddress(*a),
             Address::Domain(h, p) => SsAddress::DomainNameAddress(h.clone(), *p),
         };
-        let stream = ProxyClientStream::connect(self.context.clone(), &self.server, target).await?;
-        stream.get_ref().set_nodelay(true)?;
+        let tcp = tv_core::outbound::dial(&self.dns, &self.server_addr).await?;
+        let stream = ProxyClientStream::from_stream(self.context.clone(), tcp, &self.server, target);
         Ok(Box::new(SsStream { inner: stream, state: FirstPacket::Pending, flush_timer: None }))
     }
 }

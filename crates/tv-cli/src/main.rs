@@ -6,7 +6,7 @@ use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use tokio::net::TcpListener;
 use tv_config::{Config, Node, Validated};
-use tv_core::{Engine, Outbound};
+use tv_core::{Dns, Engine, Outbound};
 
 #[derive(Parser)]
 #[command(name = "tv", version, about = "testv proxy core")]
@@ -36,11 +36,11 @@ fn load(path: &PathBuf) -> Result<Validated> {
     Config::from_yaml(&text).with_context(|| format!("invalid config {}", path.display()))
 }
 
-fn build_nodes(cfg: &Validated) -> Result<HashMap<String, Arc<dyn Outbound>>> {
+fn build_nodes(cfg: &Validated, dns: &Arc<Dns>) -> Result<HashMap<String, Arc<dyn Outbound>>> {
     let mut nodes: HashMap<String, Arc<dyn Outbound>> = HashMap::new();
     for node in &cfg.config.nodes {
         let ob: Arc<dyn Outbound> = match node {
-            Node::Ss(n) => Arc::new(tv_proto_ss::SsOutbound::new(n)?),
+            Node::Ss(n) => Arc::new(tv_proto_ss::SsOutbound::new(n, dns.clone())?),
         };
         nodes.insert(node.name().to_string(), ob);
     }
@@ -57,7 +57,7 @@ async fn main() -> Result<()> {
         }
         Cmd::Check { config } => {
             let cfg = load(&config)?;
-            build_nodes(&cfg)?;
+            build_nodes(&cfg, &Dns::new(&cfg)?)?;
             println!(
                 "ok: {} nodes, {} groups, {} rules",
                 cfg.config.nodes.len(),
@@ -69,7 +69,9 @@ async fn main() -> Result<()> {
         Cmd::Run { config } => {
             let cfg = load(&config)?;
             init_logging(&cfg.config.general.log_level);
-            let engine = Arc::new(Engine::build(&cfg, build_nodes(&cfg)?)?);
+            tv_core::net::set_interface(cfg.config.general.interface.clone());
+            let dns = Dns::new(&cfg)?;
+            let engine = Arc::new(Engine::build(&cfg, dns.clone(), build_nodes(&cfg, &dns)?)?);
 
             let Some(mixed) = &cfg.config.general.mixed else {
                 anyhow::bail!("no inbound configured (set general.mixed.port)");

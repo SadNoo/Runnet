@@ -13,7 +13,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt, copy_bidirectional};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::time::timeout;
 use tv_config::{Config, SsNode};
-use tv_core::{Address, Engine, Outbound};
+use tv_core::{Address, Dns, Engine, Outbound};
 use tv_proto_ss::SsOutbound;
 
 const CASES: &[(&str, &str)] = &[
@@ -73,6 +73,10 @@ async fn banner_server() -> SocketAddr {
     addr
 }
 
+fn dns() -> Arc<Dns> {
+    Dns::new(&Config::from_yaml("version: 1").unwrap()).unwrap()
+}
+
 fn node(method: &str, password: &str, server: SocketAddr) -> SsNode {
     SsNode {
         name: "ss".into(),
@@ -89,7 +93,7 @@ async fn echo_all_methods() {
     let echo = echo_server().await;
     for (method, password) in CASES {
         let server = ss_server(method, password).await;
-        let ob = SsOutbound::new(&node(method, password, server)).unwrap();
+        let ob = SsOutbound::new(&node(method, password, server), dns()).unwrap();
         let mut s = ob.connect_tcp(&Address::Ip(echo)).await.unwrap();
 
         let payload: Vec<u8> = (0..1_000_000u32).map(|i| (i * 31 % 251) as u8).collect();
@@ -111,7 +115,7 @@ async fn server_speaks_first() {
     let banner = banner_server().await;
     let (method, password) = CASES[0];
     let server = ss_server(method, password).await;
-    let ob = SsOutbound::new(&node(method, password, server)).unwrap();
+    let ob = SsOutbound::new(&node(method, password, server), dns()).unwrap();
     let mut s = ob.connect_tcp(&Address::Ip(banner)).await.unwrap();
     let mut buf = [0u8; 16];
     timeout(Duration::from_secs(3), s.read_exact(&mut buf)).await.expect("banner never arrived").unwrap();
@@ -122,7 +126,7 @@ async fn server_speaks_first() {
 async fn wrong_key_fails() {
     let echo = echo_server().await;
     let server = ss_server(CASES[0].0, CASES[0].1).await;
-    let ob = SsOutbound::new(&node(CASES[0].0, "AAAAAAAAAAAAAAAAAAAAAA==", server)).unwrap();
+    let ob = SsOutbound::new(&node(CASES[0].0, "AAAAAAAAAAAAAAAAAAAAAA==", server), dns()).unwrap();
     let mut s = ob.connect_tcp(&Address::Ip(echo)).await.unwrap();
     s.write_all(b"hello").await.unwrap();
     let mut buf = [0u8; 5];
@@ -151,10 +155,13 @@ rules:
         server.port()
     );
     let cfg = Config::from_yaml(&yaml).unwrap();
+    let dns = Dns::new(&cfg).unwrap();
     let ss = cfg.config.nodes.iter().map(|n| match n {
-        tv_config::Node::Ss(n) => (n.name.clone(), Arc::new(SsOutbound::new(n).unwrap()) as Arc<dyn Outbound>),
+        tv_config::Node::Ss(n) => {
+            (n.name.clone(), Arc::new(SsOutbound::new(n, dns.clone()).unwrap()) as Arc<dyn Outbound>)
+        }
     });
-    let engine = Arc::new(Engine::build(&cfg, ss.collect::<HashMap<_, _>>()).unwrap());
+    let engine = Arc::new(Engine::build(&cfg, dns.clone(), ss.collect::<HashMap<_, _>>()).unwrap());
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let inbound = listener.local_addr().unwrap();
     tokio::spawn(tv_core::inbound::mixed::serve(listener, engine.clone()));

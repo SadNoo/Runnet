@@ -1,10 +1,11 @@
 use std::io;
-
-use async_trait::async_trait;
-use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::net::TcpStream;
+use std::sync::Arc;
 
 use crate::address::Address;
+use crate::dns::Dns;
+use crate::net;
+use async_trait::async_trait;
+use tokio::io::{AsyncRead, AsyncWrite};
 
 /// Any bidirectional byte stream an outbound can hand back.
 pub trait ProxyStream: AsyncRead + AsyncWrite + Unpin + Send {}
@@ -28,7 +29,15 @@ pub trait Outbound: Send + Sync {
     }
 }
 
-pub struct Direct;
+pub struct Direct {
+    dns: Arc<Dns>,
+}
+
+impl Direct {
+    pub fn new(dns: Arc<Dns>) -> Self {
+        Self { dns }
+    }
+}
 
 #[async_trait]
 impl Outbound for Direct {
@@ -37,12 +46,18 @@ impl Outbound for Direct {
     }
 
     async fn connect_tcp(&self, target: &Address) -> io::Result<BoxStream> {
-        let stream = match target {
-            Address::Ip(a) => TcpStream::connect(a).await?,
-            Address::Domain(h, p) => TcpStream::connect((h.as_str(), *p)).await?,
-        };
-        stream.set_nodelay(true)?;
-        Ok(Box::new(stream))
+        Ok(Box::new(dial(&self.dns, target).await?))
+    }
+}
+
+/// Resolve (through our DNS) and connect directly, bound to the outbound interface.
+pub async fn dial(dns: &Dns, target: &Address) -> io::Result<tokio::net::TcpStream> {
+    match target {
+        Address::Ip(a) => net::tcp_connect(*a).await,
+        Address::Domain(h, p) => {
+            let ips = dns.lookup(h).await?;
+            net::tcp_connect_any(&ips, *p).await
+        }
     }
 }
 

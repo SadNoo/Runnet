@@ -4,12 +4,15 @@
 //! into an [`Engine`] together with the rules from `tv-config`.
 
 pub mod address;
+pub mod dns;
 pub mod engine;
 pub mod group;
 pub mod inbound;
+pub mod net;
 pub mod outbound;
 pub mod router;
 
 pub use address::Address;
+pub use dns::Dns;
 pub use engine::Engine;
 pub use outbound::{BoxStream, Outbound, ProxyStream};

@@ -8,9 +8,10 @@ use tokio::io::{AsyncRead, AsyncWrite, copy_bidirectional};
 use tv_config::{Group, Validated};
 
 use crate::address::Address;
+use crate::dns::Dns;
 use crate::group::Selector;
 use crate::outbound::{BoxStream, Direct, Outbound, Reject};
-use crate::router::{Router, SystemResolver};
+use crate::router::Router;
 
 #[derive(Debug, thiserror::Error)]
 pub enum BuildError {
@@ -23,14 +24,19 @@ pub struct Engine {
     router: Router,
     outbounds: HashMap<String, Arc<dyn Outbound>>,
     selectors: HashMap<String, Arc<Selector>>,
+    dns: Arc<Dns>,
     next_id: AtomicU64,
 }
 
 impl Engine {
     /// `nodes` maps each config node name to its protocol implementation.
-    pub fn build(cfg: &Validated, mut nodes: HashMap<String, Arc<dyn Outbound>>) -> Result<Self, BuildError> {
+    pub fn build(
+        cfg: &Validated,
+        dns: Arc<Dns>,
+        mut nodes: HashMap<String, Arc<dyn Outbound>>,
+    ) -> Result<Self, BuildError> {
         let mut outbounds: HashMap<String, Arc<dyn Outbound>> = HashMap::new();
-        outbounds.insert("DIRECT".into(), Arc::new(Direct));
+        outbounds.insert("DIRECT".into(), Arc::new(Direct::new(dns.clone())));
         outbounds.insert("REJECT".into(), Arc::new(Reject));
         for node in &cfg.config.nodes {
             let ob = nodes.remove(node.name()).ok_or_else(|| BuildError::MissingNode(node.name().into()))?;
@@ -63,7 +69,11 @@ impl Engine {
             build_group(name, &groups, &mut outbounds, &mut selectors);
         }
 
-        Ok(Self { router: Router::new(cfg.rules.clone()), outbounds, selectors, next_id: AtomicU64::new(1) })
+        Ok(Self { router: Router::new(cfg.rules.clone()), outbounds, selectors, dns, next_id: AtomicU64::new(1) })
+    }
+
+    pub fn dns(&self) -> &Arc<Dns> {
+        &self.dns
     }
 
     pub fn selector(&self, name: &str) -> Option<&Arc<Selector>> {
@@ -73,7 +83,7 @@ impl Engine {
     /// Route `target` and open the outbound connection.
     pub async fn connect(&self, source: SocketAddr, inbound: &str, target: &Address) -> io::Result<Connection> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
-        let decision = self.router.route(target, &SystemResolver).await;
+        let decision = self.router.route(target, &*self.dns).await;
         let outbound = self.outbounds[decision.target].clone();
         let chain = outbound.resolve_chain().join(" -> ");
         match outbound.connect_tcp(target).await {

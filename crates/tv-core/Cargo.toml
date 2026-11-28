@@ -6,9 +6,26 @@ edition = "2024"
 [dependencies]
 async-trait = "0.1.92"
 bytes = "1.12.2"
+hickory-proto = { version = "0.26.4", default-features = false, features = ["std"] }
+http = "1.5.0"
+http-body-util = "0.1.5"
 httparse = "1.10.1"
+hyper = { version = "1.13.0", features = ["client", "http2"] }
+hyper-util = { version = "0.1.21", features = ["tokio"] }
 ipnet = "2.12.2"
+libc = "0.2.191"
+rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+socket2 = { version = "0.6.5", features = ["all"] }
 thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["full"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
 tracing = "0.1.44"
 tv-config = { version = "0.1.0", path = "../tv-config" }
+webpki-roots = "1.0.12"
+
+[dev-dependencies]
+bytes = "1.12.2"
+http-body-util = "0.1.5"
+hyper = { version = "1.13.0", features = ["server", "http2"] }
+hyper-util = { version = "0.1.21", features = ["server", "tokio", "http2"] }
+rcgen = "0.14.10"

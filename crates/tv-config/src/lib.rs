@@ -6,6 +6,7 @@
 //! Parsing is strict on purpose: unknown fields are an error, so a typo never
 //! silently turns a setting off.
 
+pub mod dns;
 pub mod rule;
 
 use std::collections::{HashMap, HashSet};
@@ -14,6 +15,7 @@ use std::net::{IpAddr, Ipv4Addr};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+pub use dns::{Api, Dns, DnsServer, Endpoint, FakeIp, Strategy, Tun, Upstream};
 pub use rule::{Rule, RuleKind};
 
 /// Names that are always available as rule targets / group members.
@@ -39,6 +41,8 @@ pub enum ConfigError {
     GroupCycle(String),
     #[error("rule #{index} `{text}`: {reason}")]
     Rule { index: usize, text: String, reason: String },
+    #[error("dns: {0}")]
+    Dns(String),
     #[error("node `{name}`: {reason}")]
     Node { name: String, reason: String },
 }
@@ -58,6 +62,14 @@ pub struct Config {
     /// A trailing `FINAL,<target>` is recommended; without it unmatched traffic goes DIRECT.
     #[serde(default)]
     pub rules: Vec<String>,
+    #[serde(default)]
+    pub dns: Dns,
+    /// TUN inbound. On macOS the Network Extension provides the device.
+    #[serde(default)]
+    pub tun: Option<Tun>,
+    /// Clash-compatible control API.
+    #[serde(default)]
+    pub api: Option<Api>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -69,11 +81,16 @@ pub struct General {
     /// Mixed HTTP + SOCKS5 inbound on one port.
     #[serde(default)]
     pub mixed: Option<MixedInbound>,
+    /// Bind outgoing sockets to this interface (e.g. `en0`). Required in TUN
+    /// mode on platforms where the core's own traffic would loop back into
+    /// the TUN; the macOS shell sets it automatically.
+    #[serde(default)]
+    pub interface: Option<String>,
 }
 
 impl Default for General {
     fn default() -> Self {
-        Self { log_level: default_log_level(), mixed: None }
+        Self { log_level: default_log_level(), mixed: None, interface: None }
     }
 }
 
@@ -161,6 +178,10 @@ pub struct SelectGroup {
 pub struct Validated {
     pub config: Config,
     pub rules: Vec<Rule>,
+    /// Parsed `dns.servers[*].address`, same order as the config.
+    pub dns_upstreams: Vec<Upstream>,
+    /// DNS rules; always ends with FINAL (defaults to the first server).
+    pub dns_rules: Vec<Rule>,
 }
 
 impl Config {
@@ -230,8 +251,73 @@ impl Config {
             rules.push(Rule { kind: RuleKind::Final, target: "DIRECT".into() });
         }
 
-        Ok(Validated { config: self, rules })
+        let (dns_upstreams, dns_rules) = validate_dns(&self.dns)?;
+        if let Some(fake) = &self.dns.fake_ip
+            && fake.range.prefix_len() > 30
+        {
+            return Err(ConfigError::Dns("fake-ip range is too small".into()));
+        }
+        // In TUN mode the OS resolver points at the TUN itself: using it as
+        // an upstream would loop.
+        if self.tun.is_some() && dns_rules.iter().any(|r| r.target == "system") {
+            return Err(ConfigError::Dns(
+                "tun mode needs explicit dns.servers (the `system` resolver would loop through the TUN)".into(),
+            ));
+        }
+        Ok(Validated { config: self, rules, dns_upstreams, dns_rules })
     }
+}
+
+fn validate_dns(dns: &Dns) -> Result<(Vec<Upstream>, Vec<Rule>), ConfigError> {
+    let err = |m: String| ConfigError::Dns(m);
+    let mut names = HashSet::new();
+    let mut upstreams = Vec::new();
+    for s in &dns.servers {
+        if !names.insert(s.name.as_str()) {
+            return Err(err(format!("duplicate server name `{}`", s.name)));
+        }
+        upstreams.push(Upstream::parse(&s.address).map_err(|e| err(format!("server `{}`: {e}", s.name)))?);
+    }
+    for (s, up) in dns.servers.iter().zip(&upstreams) {
+        let needs_bootstrap = up.endpoint().is_some_and(|e| e.ip().is_none());
+        match (&s.bootstrap, needs_bootstrap) {
+            (None, true) => {
+                return Err(err(format!(
+                    "server `{}` uses a hostname; add `bootstrap: <server with an IP address>`",
+                    s.name
+                )));
+            }
+            (Some(b), _) => {
+                let Some(i) = dns.servers.iter().position(|x| &x.name == b) else {
+                    return Err(err(format!("server `{}`: unknown bootstrap `{b}`", s.name)));
+                };
+                if upstreams[i].endpoint().is_some_and(|e| e.ip().is_none()) {
+                    return Err(err(format!("bootstrap `{b}` must use an IP address")));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let mut rules = Vec::new();
+    for (i, text) in dns.rules.iter().enumerate() {
+        let rule = Rule::parse(text).map_err(|e| err(format!("rule #{} `{text}`: {e}", i + 1)))?;
+        if matches!(rule.kind, RuleKind::IpCidr { .. }) {
+            return Err(err(format!("rule #{} `{text}`: IP rules make no sense for DNS", i + 1)));
+        }
+        if !names.contains(rule.target.as_str()) {
+            return Err(err(format!("rule #{} `{text}`: unknown server `{}`", i + 1, rule.target)));
+        }
+        rules.push(rule);
+    }
+    if !rules.is_empty() && dns.servers.is_empty() {
+        return Err(err("rules need at least one server".into()));
+    }
+    if !matches!(rules.last(), Some(Rule { kind: RuleKind::Final, .. })) {
+        let default = dns.servers.first().map_or("system".to_string(), |s| s.name.clone());
+        rules.push(Rule { kind: RuleKind::Final, target: default });
+    }
+    Ok((upstreams, rules))
 }
 
 fn check_group_cycles(groups: &[Group]) -> Result<(), ConfigError> {
@@ -327,6 +413,33 @@ rules:
         let v = Config::from_yaml("version: 1\nrules: []\n").unwrap();
         assert_eq!(v.rules.len(), 1);
         assert_eq!(v.rules[0].target, "DIRECT");
+    }
+
+    #[test]
+    fn dns_section() {
+        let y = r#"
+version: 1
+dns:
+  servers:
+    - { name: ali, address: "223.5.5.5" }
+    - { name: g, address: "https://dns.google/dns-query", bootstrap: ali }
+  rules: ["DOMAIN-SUFFIX,cn,ali"]
+  fake-ip: {}
+tun: {}
+"#;
+        assert!(matches!(Config::from_yaml("version: 1\ntun: {}\n"), Err(ConfigError::Dns(_))));
+        let v = Config::from_yaml(y).unwrap();
+        assert_eq!(v.dns_rules.len(), 2);
+        assert_eq!(v.dns_rules[1].target, "ali");
+        assert_eq!(v.config.dns.fake_ip.unwrap().range.to_string(), "198.18.0.0/15");
+        assert_eq!(v.config.tun.unwrap().dns.to_string(), "172.19.0.2");
+
+        let no_boot = y.replace(", bootstrap: ali", "");
+        assert!(matches!(Config::from_yaml(&no_boot), Err(ConfigError::Dns(_))));
+        let bad_target = y.replace("cn,ali", "cn,nope");
+        assert!(matches!(Config::from_yaml(&bad_target), Err(ConfigError::Dns(_))));
+        let v = Config::from_yaml("version: 1\n").unwrap();
+        assert_eq!(v.dns_rules[0].target, "system");
     }
 
     #[test]
