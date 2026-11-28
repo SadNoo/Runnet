@@ -5,6 +5,7 @@ use std::io;
 use std::pin::Pin;
 use std::str::FromStr;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::task::{Context, Poll, ready};
 use std::time::Duration;
 
@@ -15,6 +16,7 @@ use shadowsocks::crypto::CipherKind;
 use shadowsocks::net::UdpSocket as SsUdpSocket;
 use shadowsocks::relay::socks5::Address as SsAddress;
 use shadowsocks::relay::tcprelay::proxy_stream::ProxyClientStream;
+use shadowsocks::relay::udprelay::options::UdpSocketControlData;
 use shadowsocks::relay::udprelay::proxy_socket::{ProxySocket, UdpSocketType};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::time::Sleep;
@@ -103,7 +105,7 @@ impl Outbound for SsOutbound {
             &self.server,
             SsUdpSocket::from(sock),
         );
-        Ok(Arc::new(SsUdp { socket }))
+        Ok(Arc::new(SsUdp { socket, session_id: new_session_id(), packet_id: AtomicU64::new(1) }))
     }
 }
 
@@ -121,14 +123,35 @@ fn from_ss_addr(a: SsAddress) -> Address {
     }
 }
 
+/// Random, non-zero client session ID (SIP022). `RandomState` is seeded from
+/// the OS RNG; hashing a process-wide counter gives a fresh value per session.
+fn new_session_id() -> u64 {
+    use std::hash::{BuildHasher, RandomState};
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    loop {
+        let id = RandomState::new().hash_one(COUNTER.fetch_add(1, Ordering::Relaxed));
+        if id != 0 {
+            return id;
+        }
+    }
+}
+
 struct SsUdp {
     socket: ProxySocket<SsUdpSocket>,
+    /// SS-2022: one client session per UDP session, with a strictly increasing
+    /// packet ID. Servers with a replay filter (sing-box) drop repeated IDs.
+    /// Ignored by the legacy AEAD ciphers.
+    session_id: u64,
+    packet_id: AtomicU64,
 }
 
 #[async_trait]
 impl UdpSession for SsUdp {
     async fn send_to(&self, data: &[u8], target: &Address) -> io::Result<()> {
-        self.socket.send(&to_ss_addr(target), data).await?;
+        let mut ctrl = UdpSocketControlData::default();
+        ctrl.client_session_id = self.session_id;
+        ctrl.packet_id = self.packet_id.fetch_add(1, Ordering::Relaxed);
+        self.socket.send_with_ctrl(&to_ss_addr(target), &ctrl, data).await?;
         Ok(())
     }
 

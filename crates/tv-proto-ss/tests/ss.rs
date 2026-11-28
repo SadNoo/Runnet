@@ -227,10 +227,23 @@ async fn ss_udp_server(method: &str, password: &str) -> SocketAddr {
     let sock = ProxySocket::bind(SsContext::new_shared(ServerType::Server), &cfg).await.unwrap();
     let addr = sock.local_addr().unwrap();
     let sock = Arc::new(sock);
+    let strict = kind.is_aead_2022();
     tokio::spawn(async move {
         let mut buf = vec![0u8; 65535];
+        // Like sing-box: SS-2022 packets need a non-zero session ID and a
+        // strictly increasing packet ID per session; replays are dropped.
+        let mut last_packet: std::collections::HashMap<u64, u64> = Default::default();
         loop {
-            let (n, peer, target, _) = sock.recv_from(&mut buf).await.unwrap();
+            let (n, peer, target, _, ctrl) = sock.recv_from_with_ctrl(&mut buf).await.unwrap();
+            if strict {
+                let ctrl = ctrl.expect("2022 packets carry control data");
+                assert_ne!(ctrl.client_session_id, 0, "client session id must be random, not 0");
+                let last = last_packet.entry(ctrl.client_session_id).or_insert(0);
+                if ctrl.packet_id <= *last && *last != 0 {
+                    continue; // replayed packet id: drop silently, as sing-box does
+                }
+                *last = ctrl.packet_id;
+            }
             let data = buf[..n].to_vec();
             let sock = sock.clone();
             tokio::spawn(async move {
