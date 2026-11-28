@@ -7,7 +7,7 @@
 3. 用 iperf3 / 大文件测吞吐，和 sing-box 客户端对比
 4. Mac 上日常使用一周
 
-## P0 内核骨架 ✅（当前）
+## P0 内核骨架 ✅
 
 - [x] Cargo workspace、`Outbound` 抽象、Engine
 - [x] YAML 配置：严格解析、校验、JSON Schema
@@ -17,15 +17,24 @@
 - [x] SS 出站：2022-blake3-aes-128/256-gcm、2022-blake3-chacha20-poly1305、aes-128/256-gcm、chacha20-ietf-poly1305
 - [x] 与 sing-box 服务端的互通测试脚本 + CI
 
-## P1 macOS 可日常使用
+## P1 macOS 可日常使用 ✅（待你在 Mac 上实测）
 
-- [ ] SS UDP + SOCKS5 UDP ASSOCIATE
-- [ ] DNS 模块：DoH / DoT / DoQ、按域名分流、Fake-IP
-- [ ] TUN：系统栈和用户态栈两种
-- [ ] Network Extension 外壳（`apple/`），菜单栏 App
-- [ ] 控制接口（兼容 Clash API）、连接列表、流量统计
-- [ ] url-test / fallback 组、延迟测试
+- [x] SS UDP + SOCKS5 UDP ASSOCIATE
+- [x] DNS 模块：UDP / TCP / DoT / DoH、按域名分流、缓存、hosts、Fake-IP
+- [x] 出站 socket 绑定物理网卡（防止绕回 TUN）、Happy Eyeballs
+- [x] TUN：ipstack 用户态栈，DNS 劫持（UDP + TCP），真实网卡端到端测试
+- [x] Network Extension 外壳（`apple/`）：System Extension + 菜单栏 App
+- [x] 控制接口（兼容 Clash API）、连接列表、流量统计、延迟测试、模式切换、日志推送
+- [x] C ABI（`tv-ffi`）+ 共用启动逻辑（`tv-runtime`）
+
+## P1.5 体验补全
+
+- [ ] url-test / fallback 组，定时延迟测试
 - [ ] GEOIP、PROCESS-NAME、RULE-SET（Surge list / Clash text / .srs / .mrs 导入）
+- [ ] TLS SNI / HTTP Host 嗅探（TUN 模式下直接连 IP 的流量也能按域名分流）
+- [ ] 不断开连接的配置热重载
+- [ ] TUN 系统栈模式（性能）、ICMP 转发
+- [ ] DNS 经代理查询（detour）、DoQ
 
 ## P2 协议
 

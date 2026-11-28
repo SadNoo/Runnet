@@ -3,3 +3,6 @@
 .DS_Store
 /config.yaml
 xcuserdata/
+/apple/Local.xcconfig
+/apple/Core/lib/
+/apple/*.xcodeproj

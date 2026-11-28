@@ -10,34 +10,37 @@
 ## 分层
 
 ```
-┌──────────── macOS App (SwiftUI 或 Tauri) ────────────┐
-│  配置 / 订阅 / 策略组切换 / 连接面板 / 日志             │
-└──────────────┬────────────────────────────────────────┘
-               │ 控制接口（计划兼容 Clash API，可以直接用现成面板）
-┌──────────────▼──── Network Extension ─────────────────┐
-│  NEPacketTunnelProvider  ──►  tv-core (Rust staticlib)  │
-└────────────────────────────────────────────────────────┘
+┌──────── macOS 菜单栏 App (SwiftUI, apple/App) ────────┐
+│  开关 / 模式 / 策略组 / 网速 / 编辑配置 / 打开面板        │
+└──────────────┬─────────────────────────────────────────┘
+               │ 控制 API（兼容 Clash，127.0.0.1:9090；第三方面板也能用）
+┌──────────────▼──── System Extension (apple/Tunnel) ────┐
+│  NEPacketTunnelProvider ──► tv-ffi (C ABI) ──► tv-runtime │
+└─────────────────────────────────────────────────────────┘
 
 tv-core 内部
- Inbound    mixed(HTTP+SOCKS5) ✅ / TUN（计划）
- Sniffer    TLS SNI / HTTP Host / QUIC SNI（计划）
- DNS        Fake-IP / DoH / DoQ / 按域名分流（计划）
- Router     有序规则，首条命中 ✅
- Policy     select ✅ / url-test / fallback（计划）
- Outbound   DIRECT ✅ REJECT ✅ SS ✅ / Hy2 / AnyTLS / VLESS / Mieru / Tailscale（计划）
+ Inbound    mixed：HTTP / SOCKS5（含 UDP ASSOCIATE）✅   TUN：ipstack 用户态栈 ✅
+ DNS        UDP / TCP / DoT / DoH，按域名分流，缓存，hosts，Fake-IP，劫持 ✅
+ Router     有序规则，首条命中 ✅；模式 rule / global / direct ✅
+ Policy     select ✅（含自动的 GLOBAL 组）/ url-test / fallback（计划）
+ Outbound   DIRECT ✅ REJECT ✅ SS（TCP + UDP）✅ / Hy2 / AnyTLS / VLESS / Mieru / Tailscale（计划）
+ Net        所有出站 socket 绑定物理网卡，Happy Eyeballs 连接 ✅
+ Stats/API  连接追踪、流量统计、Clash API、WebSocket 推送、日志广播 ✅
 ```
 
 ## Crate 划分
 
 | crate | 职责 |
 |---|---|
-| `tv-config` | YAML 配置模型、严格解析、规则解析、校验（重名、未知引用、组循环）、JSON Schema |
-| `tv-core` | `Address`、`Outbound` trait、DIRECT / REJECT、策略组、规则路由、Engine、入站 |
-| `tv-proto-ss` | Shadowsocks 出站 |
-| `tv-cli` | 可执行文件 `tv`：`run` / `check` / `schema` |
+| `tv-config` | YAML 配置模型、严格解析、规则解析、校验（重名、未知引用、组循环、DNS 上游、TUN 不能用 system DNS）、JSON Schema |
+| `tv-core` | `Address`、`Outbound` / `UdpSession` trait、DIRECT / REJECT、策略组、路由、Engine、DNS、TUN、mixed 入站、统计、控制 API、日志广播 |
+| `tv-proto-ss` | Shadowsocks 出站（TCP + UDP） |
+| `tv-runtime` | 用一份配置启动完整内核：节点、Engine、各入站、API。CLI 和 Network Extension 共用 |
+| `tv-ffi` | 给 Apple 外壳用的 C ABI（staticlib），头文件在 `apple/Core/tv_ffi.h` |
+| `tv-cli` | 可执行文件 `tv`：`run` / `check` / `schema`；以 root 运行时可以自己创建 TUN |
 
 以后每个协议一个 crate：`tv-proto-hy2`、`tv-proto-anytls`、`tv-proto-vless`……
-core 不依赖任何协议 crate，由上层（CLI 或 NE 的 FFI 层）把 `节点名 -> Outbound` 的映射交给 `Engine::build`。
+core 不依赖任何协议 crate，由 `tv-runtime` 把「节点名 → Outbound」的映射交给 `Engine::build`。
 
 ## 核心抽象
 
@@ -46,11 +49,33 @@ core 不依赖任何协议 crate，由上层（CLI 或 NE 的 FFI 层）把 `节
 pub trait Outbound: Send + Sync {
     fn name(&self) -> &str;
     async fn connect_tcp(&self, target: &Address) -> io::Result<BoxStream>;
+    async fn connect_udp(&self, target: &Address) -> io::Result<BoxUdp>; // 默认：不支持
+}
+
+#[async_trait]
+pub trait UdpSession: Send + Sync {
+    async fn send_to(&self, data: &[u8], target: &Address) -> io::Result<()>;
+    async fn recv_from(&self, buf: &mut [u8]) -> io::Result<(usize, Address)>;
 }
 ```
 
-协议、策略组、DIRECT / REJECT 都实现这一个接口，Engine 不关心对面是什么。
-UDP 会再加一个 `connect_udp`，和 SS UDP / Hy2 一起做。
+协议、策略组、DIRECT / REJECT 都实现同一个接口，Engine 不关心对面是什么。
+UDP 按「流」来路由：每个（客户端, 目标）对由第一个包决定走哪个出站，和 TCP 连接的路由方式一样。
+
+## 数据通路（TUN 模式）
+
+```
+应用 → 系统 DNS (172.19.0.2) → TUN → DNS 劫持 → 返回 Fake-IP 198.18.x.x
+应用 → 连接 198.18.x.x:443 → TUN → ipstack → 把 Fake-IP 还原成域名
+    → 规则（域名规则照常生效） → 策略组 → 出站（SS 把域名交给服务器解析）
+    → 出站 socket 绑定 en0（IP_BOUND_IF），不会绕回 TUN
+```
+
+- 回包始终从应用原来连接的地址发出，包括 Fake-IP。
+- 不认识的 Fake-IP（比如应用在内核重启前缓存的）直接关闭连接，不做猜测。
+- 被 REJECT 的 TCP 会正常关闭：握手完成后发 FIN。ipstack 不会在状态变化时唤醒 shutdown，所以要分几轮重试。
+- Fake-IP 模式下，AAAA / HTTPS / SVCB 查询返回空结果，防止应用拿到真实 IP 绕开分流。
+- TUN 模式下必须配置 `dns.servers`，不能用 `system`：系统 DNS 此时指向 TUN 本身，会形成循环。配置校验会直接拒绝。
 
 ## Rust 与 Go 的对接方式（计划）
 
@@ -62,22 +87,22 @@ Tailscale、REALITY（uTLS）和 Mieru 先用 Go 实现：
 
 ## macOS 运行方式
 
-- 正式方案：**Network Extension（NEPacketTunnelProvider）**，需要 Apple Developer Program（付费）账号
-- 备选方案：launchd root 守护进程 + 直接打开 utun（不需要 NE 权限，sing-box / Clash 在 Mac 上也是这样做的）
-- 两种方式共用同一个 `tv-core`，区别只在外壳
+- **App**：System Extension（NEPacketTunnelProvider），详见 [apple/README.md](../apple/README.md)
+- **CLI**：`sudo tv run`，直接创建 utun，用 `ifconfig` / `route` 配置；适合调试内核
+- 两种方式跑的是同一个 `tv-runtime`
 
-详见 [apple/README.md](../apple/README.md)。
+## 控制 API
 
-## 配置
+兼容 Clash 的一个子集，让 metacubexd / zashboard 和菜单栏 App 都能直接用：
 
-- 格式用 YAML，严格解析（未知字段直接报错），配 JSON Schema（`tv schema`）
-- 规则用一行一条的字符串写法：`TYPE,VALUE,TARGET[,no-resolve]`，和 Surge / Clash 一致
-- 规则从上往下匹配，第一条命中的生效。末尾没有 FINAL 时默认 DIRECT
-- 遇到 IP 规则而目标是域名时，最多解析一次 DNS，而且只有真正走到 IP 规则时才解析（`no-resolve` 可以跳过）
-- 计划：`platform.macos / ios / linux` 平台覆盖段；Surge / Clash / sing-box 导入导出，按能力矩阵降级并给出警告
+- HTTP：`/version`、`/configs`（GET，PATCH 切换模式）、`/proxies`（列表、`PUT` 选择）、`/proxies/:name/delay`、`/group`、`/group/:name/delay`、`/rules`、`/connections`（列表、关闭单个或全部）
+- WebSocket：`/traffic`、`/connections`、`/logs`、`/memory`
+- 鉴权：`Authorization: Bearer <secret>`，或者在 URL 里加 `?token=`（浏览器的 WebSocket 没法设置请求头）
 
 ## 已知问题与修复记录
 
-- **shadowsocks crate 首包截断**：`ProxyClientStream` 把头部和第一段数据打包成一个 AEAD chunk。超过 chunk 上限（AEAD 0x3FFF，2022 是 0xFFFF）的部分会被截断，但仍然报告“已全部写入”，release 构建下会悄悄丢数据。`tv-proto-ss` 的包装层把首次写入限制在 8KB 以内来绕开（测试：`echo_all_methods` 首次写入 1MB）。
-- **服务端先说话的协议**：SS 头部只随第一次写入发出，SSH / SMTP 这类服务端先发数据的协议会卡住。现在客户端 100ms 内没有发数据，就单独发出头部（测试：`server_speaks_first`）。
-- HTTP 明文代理：同一个 keep-alive 连接上的后续请求会原样转发到第一个目标（P0 限制，换 Host 的情况很少见，以后改成逐个请求解析）。
+- **shadowsocks crate 首包截断**：`ProxyClientStream` 把头部和第一段数据打包成一个 AEAD chunk。超过 chunk 上限的部分会被截断，但仍然报告“已全部写入”。`tv-proto-ss` 的包装层把首次写入限制在 8KB 以内，并用状态机保证 Pending 后重试时传入的缓冲区不变。
+- **服务端先说话的协议**：SS 头部只随第一次写入发出。客户端 100ms 内没有发数据，就单独发出头部。
+- HTTP 明文代理：同一个 keep-alive 连接上的后续请求会原样转发到第一个目标。
+- TUN 模式下目标是真实 IP（应用绕过了 DNS，直接连 IP）时，只有 IP 规则能匹配。TLS SNI / HTTP Host 嗅探在计划中。
+- ICMP（ping）还不转发。

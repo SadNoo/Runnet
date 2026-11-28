@@ -24,6 +24,30 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
 
+  macos-app:
+    # Compiles the Swift app + Network Extension and links the Rust core.
+    # Unsigned: signing needs your Apple team, done locally in Xcode.
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - run: brew install xcodegen
+      - name: Generate project
+        working-directory: apple
+        run: |
+          cp Local.xcconfig.example Local.xcconfig
+          xcodegen
+      - name: Build
+        working-directory: apple
+        run: |
+          set -o pipefail
+          xcodebuild -project TestV.xcodeproj -target TestV -configuration Debug \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build | tail -40
+          test -d build/Debug/TestV.app/Contents/Library/SystemExtensions/*.systemextension
+
   tun-linux:
     # Real TUN device end to end (needs root): DNS hijack, fake-ip, TCP, UDP, REJECT.
     runs-on: ubuntu-latest

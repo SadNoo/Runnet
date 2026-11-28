@@ -1,0 +1,101 @@
+//! Starts a complete core from a validated config: nodes, engine, inbounds,
+//! control API. Shared by the CLI and the Network Extension (via tv-ffi).
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use anyhow::{Context, Result};
+use tokio::net::TcpListener;
+use tokio::task::JoinSet;
+use tv_config::{Node, Validated};
+use tv_core::{Dns, Engine, Outbound};
+
+/// Protocol implementation for every node in the config.
+pub fn build_nodes(cfg: &Validated, dns: &Arc<Dns>) -> Result<HashMap<String, Arc<dyn Outbound>>> {
+    let mut nodes: HashMap<String, Arc<dyn Outbound>> = HashMap::new();
+    for node in &cfg.config.nodes {
+        let ob: Arc<dyn Outbound> = match node {
+            Node::Ss(n) => Arc::new(tv_proto_ss::SsOutbound::new(n, dns.clone())?),
+        };
+        nodes.insert(node.name().to_string(), ob);
+    }
+    Ok(nodes)
+}
+
+/// Builds everything without opening sockets (used by `tv check`).
+pub fn build_engine(cfg: &Validated) -> Result<Arc<Engine>> {
+    let dns = Dns::new(cfg)?;
+    let nodes = build_nodes(cfg, &dns)?;
+    Ok(Arc::new(Engine::build(cfg, dns, nodes)?))
+}
+
+#[derive(Default)]
+pub struct StartOptions {
+    /// Already configured TUN device; required for TUN mode.
+    #[cfg(unix)]
+    pub tun: Option<tv_core::tun::device::TunDevice>,
+    /// Interface for outgoing sockets (overrides `general.interface`).
+    pub interface: Option<String>,
+}
+
+pub struct Running {
+    pub engine: Arc<Engine>,
+    tasks: JoinSet<Result<()>>,
+}
+
+impl Running {
+    /// Waits until a service stops; returns its error (services only stop on errors).
+    pub async fn wait(&mut self) -> Result<()> {
+        match self.tasks.join_next().await {
+            Some(r) => r?,
+            None => Ok(()),
+        }
+    }
+
+    pub fn shutdown(mut self) {
+        self.tasks.abort_all();
+    }
+}
+
+/// Binds all inbounds and the API. Errors such as an occupied port are
+/// returned here, before anything runs.
+pub async fn start(cfg: &Validated, opts: StartOptions) -> Result<Running> {
+    tv_core::net::set_interface(opts.interface.or_else(|| cfg.config.general.interface.clone()));
+    let engine = build_engine(cfg)?;
+    let mut tasks = JoinSet::new();
+
+    if let Some(mixed) = &cfg.config.general.mixed {
+        let listener = TcpListener::bind((mixed.listen, mixed.port))
+            .await
+            .with_context(|| format!("binding mixed inbound {}:{}", mixed.listen, mixed.port))?;
+        let engine = engine.clone();
+        tasks.spawn(async move { tv_core::inbound::mixed::serve(listener, engine).await.context("mixed inbound") });
+    }
+
+    #[cfg(unix)]
+    match (&cfg.config.tun, opts.tun) {
+        (Some(tun), Some(device)) => {
+            let (tun, engine) = (tun.clone(), engine.clone());
+            tasks.spawn(async move { tv_core::tun::serve(device, tun, engine).await.context("tun inbound") });
+        }
+        (Some(_), None) => anyhow::bail!("config enables tun but no tun device was provided"),
+        _ => {}
+    }
+
+    if tasks.is_empty() {
+        anyhow::bail!("no inbound configured (set general.mixed or tun)");
+    }
+
+    if let Some(api) = cfg.config.api.clone() {
+        let listener =
+            TcpListener::bind(api.listen).await.with_context(|| format!("binding control api {}", api.listen))?;
+        let engine = engine.clone();
+        let mixed_port = cfg.config.general.mixed.as_ref().map_or(0, |m| m.port);
+        let rules = cfg.rules.clone();
+        tasks.spawn(async move {
+            tv_core::api::serve_on(listener, api.secret, engine, mixed_port, &rules).await.context("control api")
+        });
+    }
+
+    Ok(Running { engine, tasks })
+}

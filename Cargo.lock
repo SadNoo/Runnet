@@ -2159,7 +2159,7 @@ dependencies = [
  "tracing-subscriber",
  "tv-config",
  "tv-core",
- "tv-proto-ss",
+ "tv-runtime",
 ]
 
 [[package]]
@@ -2206,6 +2206,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "tv-ffi"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "ipnet",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "tv-config",
+ "tv-core",
+ "tv-runtime",
+]
+
+[[package]]
 name = "tv-proto-ss"
 version = "0.1.0"
 dependencies = [
@@ -2215,6 +2230,18 @@ dependencies = [
  "tracing",
  "tv-config",
  "tv-core",
+]
+
+[[package]]
+name = "tv-runtime"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "tokio",
+ "tracing",
+ "tv-config",
+ "tv-core",
+ "tv-proto-ss",
 ]
 
 [[package]]

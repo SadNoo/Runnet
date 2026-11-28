@@ -1,22 +1,62 @@
 # testv 配置示例（schema version 1）
 #
 # 校验：  tv check -c config/example.yaml
-# 运行：  tv run   -c config/example.yaml
+# 运行：  sudo tv run -c config/example.yaml     # 有 tun 段时需要 root
+#         tv run -c ...                          # 删掉 tun 段则只开 HTTP/SOCKS5 代理，不需要 root
 # 补全：  tv schema > testv.schema.json
-#         VS Code 安装 YAML 扩展后，在文件第一行写：
+#         VS Code 装 YAML 扩展后，在文件第一行写：
 #         # yaml-language-server: $schema=./testv.schema.json
 #
-# 当前已实现：mixed 入站（HTTP + SOCKS5）、SS 节点、select 组、
-#             DOMAIN / DOMAIN-SUFFIX / DOMAIN-KEYWORD / IP-CIDR / FINAL 规则。
-# 未知字段会直接报错，拼写错误不会被悄悄忽略。
+# macOS App 第一次启动会把这个文件复制到 App Group 目录，菜单里「Edit Config…」打开的就是它。
+# 未知字段会直接报错，拼错的字段不会被悄悄忽略。
 
 version: 1
 
 general:
   log-level: info             # trace / debug / info / warn / error
-  mixed:                      # HTTP 代理 + SOCKS5 共用一个端口
+  mixed:                      # HTTP 代理 + SOCKS5（含 UDP）共用一个端口
     listen: 127.0.0.1
     port: 7890
+  # interface: en0            # 出站绑定的网卡。TUN 模式下会自动检测，一般不用填
+
+# TUN：接管整机流量。macOS App 由 Network Extension 提供网卡，CLI 自己创建（需要 root）
+tun:
+  mtu: 1500
+  address: 172.19.0.1/30      # TUN 网卡地址
+  dns: 172.19.0.2             # 交给系统的 DNS 地址，发到这里的查询由内核回答
+  hijack-dns: true            # 进入 TUN 的所有 53 端口查询都由内核回答
+  auto-route: true            # 默认路由走 TUN
+  exclude-routes:             # 不进 TUN 的网段（局域网等）
+    - 10.0.0.0/8
+    - 172.16.0.0/12
+    - 192.168.0.0/16
+    - 169.254.0.0/16
+    - 224.0.0.0/4
+    - fc00::/7
+    - fe80::/10
+
+dns:
+  # 上游：udp://、tcp://、tls://（DoT）、https://（DoH）。用主机名的话需要 bootstrap
+  servers:
+    - { name: ali, address: "https://223.5.5.5/dns-query", sni: dns.alidns.com }
+    - { name: cf,  address: "https://1.1.1.1/dns-query" }
+  # 哪个域名用哪个服务器；最后没写 FINAL 时默认第一个
+  rules:
+    - "DOMAIN-SUFFIX,cn,ali"
+    - "FINAL,ali"
+  hosts:
+    # router.lan: 192.168.1.1
+  strategy: ipv4-first        # ipv4-first / ipv6-first / ipv4-only / ipv6-only
+  # Fake-IP：TUN 模式下给应用返回假 IP，连接时再换回域名，这样域名规则才能生效。
+  # 走代理的域名由代理服务器解析，本机不需要真实解析（也不会泄露 DNS 查询）
+  fake-ip:
+    range: 198.18.0.0/15
+    # exclude: ["+.lan", "+.local", "time.apple.com"]   # 这些域名返回真实 IP（默认已包含常见的）
+
+# 控制 API（兼容 Clash）：菜单栏 App、metacubexd / zashboard 等面板用它
+api:
+  listen: 127.0.0.1:9090
+  secret: change-me
 
 nodes:
   # SS-2022：password 是 base64 编码的密钥，长度要和加密方法匹配
@@ -28,12 +68,13 @@ nodes:
     port: 443
     method: 2022-blake3-aes-128-gcm
     password: "KXjU/wu5xCpZ+AHKBRGerw=="
+    # udp: true               # 默认 true；服务端关了 UDP 就写 false
 
   # 也支持旧版 AEAD：aes-128-gcm / aes-256-gcm / chacha20-ietf-poly1305
   - { name: jp-ss, type: ss, server: 203.0.113.10, port: 8388, method: chacha20-ietf-poly1305, password: "my-password" }
 
 groups:
-  # select：手动选择，第一个成员是默认值
+  # select：手动选择，第一个成员是默认值。另外还有一个自动生成的 GLOBAL 组，给全局模式用
   - { name: Proxy, type: select, use: [hk-ss, jp-ss, DIRECT] }
 
 rules:

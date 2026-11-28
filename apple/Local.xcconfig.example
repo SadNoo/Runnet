@@ -1,0 +1,7 @@
+// Copy to Local.xcconfig (git-ignored) and fill in.
+// Team ID: https://developer.apple.com/account -> Membership details.
+DEVELOPMENT_TEAM = ABCDE12345
+// Your own reverse-DNS bundle id. The extension becomes $(TV_BUNDLE_ID).tunnel.
+TV_BUNDLE_ID = com.example.testv
+// App Group shared by the app and the extension (config file lives there).
+TV_APP_GROUP = $(DEVELOPMENT_TEAM).$(TV_BUNDLE_ID)

@@ -4,53 +4,64 @@
 
 > 个人自用项目，持续开发中。协议一个一个地实现，每个都通过互通测试后才算完成。
 
-## 当前进度（P0）
+## 当前进度
 
 | 模块 | 状态 |
 |---|---|
-| mixed 入站（HTTP 代理 + SOCKS5 同一个端口） | ✅ |
-| 规则：DOMAIN / DOMAIN-SUFFIX / DOMAIN-KEYWORD / IP-CIDR / FINAL | ✅ |
-| select 策略组 | ✅ |
-| Shadowsocks：SS-2022（blake3-aes-128/256-gcm、chacha20）+ AEAD | ✅ TCP |
-| TUN / Network Extension、DNS、UDP | P1 |
+| 入站：mixed（HTTP 代理 + SOCKS5，含 UDP）、TUN（用户态协议栈） | ✅ |
+| DNS：UDP / TCP / DoT / DoH、按域名分流、缓存、Fake-IP、DNS 劫持 | ✅ |
+| 规则：DOMAIN / DOMAIN-SUFFIX / DOMAIN-KEYWORD / IP-CIDR / FINAL；模式 rule / global / direct | ✅ |
+| 策略组：select（含自动生成的 GLOBAL 组） | ✅ |
+| Shadowsocks：SS-2022（blake3-aes-128/256-gcm、chacha20）+ AEAD，TCP + UDP | ✅ |
+| 控制 API（兼容 Clash，可用 metacubexd / zashboard） | ✅ |
+| macOS 菜单栏 App + Network Extension | ✅ 已写完，CI 编译；需要在你的 Mac 上签名并实测 |
+| url-test、GEOIP / RULE-SET、嗅探 | P1.5 |
 | Hysteria2、AnyTLS、VLESS(+REALITY)、Tailscale、Mieru | P2–P3 |
 
 完整计划见 [docs/ROADMAP.md](docs/ROADMAP.md)，设计说明见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 
-## 快速开始
+## macOS App
+
+见 [apple/README.md](apple/README.md)：用 XcodeGen 生成工程，填入你的 Team ID，然后构建、拷到 `/Applications`，第一次运行时允许系统扩展。
+
+## 命令行
 
 ```bash
 cargo build --release
-cp config/example.yaml config.yaml   # 填入你的节点
+cp config/example.yaml config.yaml          # 填入你的节点
 ./target/release/tv check -c config.yaml
-./target/release/tv run -c config.yaml
+sudo ./target/release/tv run -c config.yaml  # 有 tun 段：接管整机流量（需要 root）
 ```
 
-然后把系统代理设为 `127.0.0.1:7890`（HTTP 和 SOCKS5 都可以），或者：
+如果去掉配置里的 `tun:` 段，就不需要 root，只提供 `127.0.0.1:7890` 上的 HTTP / SOCKS5 代理：
 
 ```bash
+./target/release/tv run -c config.yaml
 curl -x socks5h://127.0.0.1:7890 https://ifconfig.me
 ```
 
-编辑器补全：`./target/release/tv schema > testv.schema.json`，然后在 YAML 第一行写
+编辑器补全：先执行 `./target/release/tv schema > testv.schema.json`，再在 YAML 第一行写
 `# yaml-language-server: $schema=./testv.schema.json`。
 
 ## 测试
 
 ```bash
-cargo test --workspace                                   # 单元测试 + 集成测试
-SING_BOX=/path/to/sing-box scripts/interop/ss-singbox.sh # 和 sing-box 服务端的互通测试
+cargo test --workspace                                       # 单元测试 + 集成测试
+sudo -E cargo test -p tv-core --test tun_linux -- --ignored  # 真实 TUN 网卡端到端测试（Linux，需要 root）
+SING_BOX=/path/to/sing-box scripts/interop/ss-singbox.sh     # 和 sing-box 服务端的互通测试（TCP + UDP）
 ```
 
 ## 目录
 
 ```
 crates/tv-config     配置模型、校验、JSON Schema
-crates/tv-core       路由引擎、Outbound 抽象、策略组、入站
+crates/tv-core       路由引擎、DNS、TUN、入站、统计、控制 API
 crates/tv-proto-ss   Shadowsocks 出站
+crates/tv-runtime    用一份配置启动完整内核（CLI 和 App 共用）
+crates/tv-ffi        C ABI（给 macOS App 用的静态库）
 crates/tv-cli        命令行 `tv`
-apple/               macOS / iOS 外壳（Network Extension，P1）
-scripts/interop/     互通测试
+apple/               macOS 菜单栏 App + Network Extension
+scripts/             互通测试、Apple 构建脚本、许可证清单生成
 ```
 
 ## 许可证与致谢

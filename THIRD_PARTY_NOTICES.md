@@ -4,7 +4,7 @@ testv 本身以 MIT 许可证发布（见 [LICENSE](LICENSE)）。本文件列�
 
 ## 1. 直接使用的库（会被编译进程序）
 
-下面只列核心依赖。完整的依赖清单（含间接依赖，共约 190 个 crate）见 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)，由 `scripts/gen-third-party.py` 自动生成。目前所有依赖都是宽松许可证（MIT / Apache-2.0 / BSD / ISC / Unicode / CC0 等），没有 GPL 依赖。
+下面只列核心依赖。完整的依赖清单（含间接依赖，共约 280 个 crate）见 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)，由 `scripts/gen-third-party.py` 自动生成。目前所有依赖都是宽松许可证（MIT / Apache-2.0 / BSD / ISC / Unicode / CC0 / CDLA-Permissive 等），没有 GPL 依赖。
 
 | 项目 | 用途 | 许可证 | 地址 |
 |---|---|---|---|
@@ -18,6 +18,15 @@ testv 本身以 MIT 许可证发布（见 [LICENSE](LICENSE)）。本文件列�
 | httparse | HTTP 代理请求解析 | MIT OR Apache-2.0 | https://github.com/seanmonstar/httparse |
 | ipnet | CIDR 规则 | MIT OR Apache-2.0 | https://github.com/krisprice/ipnet |
 | clap | 命令行 | MIT OR Apache-2.0 | https://github.com/clap-rs/clap |
+| ipstack | TUN 用户态 TCP/IP 协议栈 | Apache-2.0 | https://github.com/narrowlink/ipstack |
+| hickory-proto | DNS 报文解析与构造 | MIT OR Apache-2.0 | https://github.com/hickory-dns/hickory-dns |
+| rustls / tokio-rustls | DoT / DoH / 延迟测试的 TLS | Apache-2.0 OR ISC OR MIT | https://github.com/rustls/rustls |
+| ring | rustls 的加密后端 | Apache-2.0 AND ISC | https://github.com/briansmith/ring |
+| webpki-roots | 内置的 CA 根证书列表 | CDLA-Permissive-2.0 | https://github.com/rustls/webpki-roots |
+| hyper / hyper-util / http-body-util | DoH（HTTP/2 客户端）与控制 API（HTTP 服务端） | MIT | https://github.com/hyperium/hyper |
+| tokio-tungstenite / tungstenite | 控制 API 的 WebSocket | MIT / MIT OR Apache-2.0 | https://github.com/snapview/tokio-tungstenite |
+| socket2 / libc | 出站 socket 绑定网卡、TUN 设备 | MIT OR Apache-2.0 | https://github.com/rust-lang/socket2 |
+| futures-util | 异步工具 | MIT OR Apache-2.0 | https://github.com/rust-lang/futures-rs |
 | tracing / tracing-subscriber | 日志 | MIT | https://github.com/tokio-rs/tracing |
 | anyhow / thiserror / async-trait | 错误处理、异步 trait | MIT OR Apache-2.0 | https://github.com/dtolnay |
 
@@ -34,6 +43,9 @@ testv 本身以 MIT 许可证发布（见 [LICENSE](LICENSE)）。本文件列�
 | Clash (原版) | 配置格式、策略组概念 | GPL-3.0 | https://github.com/Dreamacro/clash（已归档） |
 | Surge | 规则行语法（`TYPE,VALUE,POLICY`）、功能设计参考；仅做配置格式兼容 | 闭源商业软件 | https://nssurge.com |
 | Xray-core | VLESS / REALITY / Vision 协议行为参考（规划中） | MPL-2.0 | https://github.com/XTLS/Xray-core |
+| WireGuard (wireguard-apple) | 在 Network Extension 进程里查找 utun 文件描述符的方法（`getsockopt(UTUN_OPT_IFNAME)` 遍历 fd） | MIT | https://github.com/WireGuard/wireguard-apple |
+| metacubexd / zashboard | 控制 API 兼容的目标面板；菜单里「Open Dashboard」打开 metacubexd 网页版（只链接，不打包代码） | 见各自仓库 | https://github.com/MetaCubeX/metacubexd |
+| RFC 8484 / RFC 7858 / RFC 8305 | DoH、DoT、Happy Eyeballs 规范 | — | https://www.rfc-editor.org |
 
 ## 3. 规划中、接入时需要补充声明的项目
 
