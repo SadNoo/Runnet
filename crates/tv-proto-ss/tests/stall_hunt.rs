@@ -138,3 +138,26 @@ async fn c_bare_our_socket() {
         echo(s, &format!("C {method}"), 8192).await;
     }
 }
+
+/// E: no Shadowsocks at all: a plain TCP relay (copy_bidirectional) in front
+/// of the echo server, same client pattern. Separates the harness from SS.
+#[tokio::test]
+#[ignore]
+async fn e_plain_relay() {
+    let e = echo_server().await;
+    for _ in CASES {
+        let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let relay = l.local_addr().unwrap();
+        tokio::spawn(async move {
+            loop {
+                let (mut s, _) = l.accept().await.unwrap();
+                tokio::spawn(async move {
+                    let mut up = TcpStream::connect(e).await.unwrap();
+                    let _ = copy_bidirectional(&mut s, &mut up).await;
+                });
+            }
+        });
+        let s = TcpStream::connect(relay).await.unwrap();
+        echo(s, "E plain", 8192).await;
+    }
+}
