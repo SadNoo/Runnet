@@ -75,7 +75,12 @@ nodes:
 
 groups:
   # select：手动选择，第一个成员是默认值。另外还有一个自动生成的 GLOBAL 组，给全局模式用
-  - { name: Proxy, type: select, use: [hk-ss, jp-ss, DIRECT] }
+  - { name: Proxy, type: select, use: [Auto, hk-ss, jp-ss, DIRECT] }
+  # url-test：定时测速，自动用最快的；tolerance 内的差距不切换，避免来回跳
+  - { name: Auto, type: url-test, use: [hk-ss, jp-ss], interval: 300, tolerance: 50 }
+  # fallback：按顺序用第一个可用的；连接失败时立刻切到下一个
+  # - { name: Backup, type: fallback, use: [hk-ss, jp-ss], interval: 120 }
+  # 测速地址默认 https://www.gstatic.com/generate_204，可用 url: 修改；timeout 单位毫秒（默认 5000）
 
 rules:
   # 从上往下匹配，第一条命中的生效

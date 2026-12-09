@@ -49,8 +49,17 @@ struct MenuView: View {
                 .labelsHidden()
 
                 ForEach(model.groups.filter { $0.name != "GLOBAL" || model.mode == "global" }) { g in
-                    Picker(g.name, selection: Binding(get: { g.now }, set: { model.select(group: g.name, member: $0) })) {
-                        ForEach(g.members, id: \.self) { Text($0).tag($0) }
+                    if g.selectable {
+                        Picker(g.name, selection: Binding(get: { g.now }, set: { model.select(group: g.name, member: $0) })) {
+                            ForEach(g.members, id: \.self) { Text($0).tag($0) }
+                        }
+                    } else {
+                        HStack {
+                            Text(g.name)
+                            Spacer()
+                            Text(g.now).foregroundStyle(.secondary)
+                            Image(systemName: "gauge.with.dots.needle.67percent").foregroundStyle(.secondary)
+                        }
                     }
                 }
             }

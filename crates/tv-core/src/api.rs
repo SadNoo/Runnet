@@ -221,17 +221,16 @@ async fn handle(req: Request<Incoming>, st: &State) -> Resp {
             let groups: Vec<Value> = engine
                 .outbound_names()
                 .iter()
-                .filter(|n| engine.selector(n).is_some())
+                .filter(|n| engine.outbound(n).is_some_and(|o| o.group_members().is_some()))
                 .filter_map(|n| proxy_json(engine, n))
                 .collect();
             ok(json!({ "proxies": groups }))
         }
         (Method::GET, ["group", name, "delay"]) => {
-            let Some(sel) = engine.selector(name).cloned() else {
+            let Some(members) = engine.outbound(name).and_then(|o| o.group_members()) else {
                 return error(StatusCode::NOT_FOUND, "Resource not found");
             };
             let (url, timeout) = delay_params(&req);
-            let members: Vec<String> = sel.members().map(str::to_string).collect();
             let tests = members.iter().map(|m| engine.url_test(m, &url, timeout));
             let results = futures_util::future::join_all(tests).await;
             let map: serde_json::Map<String, Value> = members
@@ -375,17 +374,22 @@ fn configs_json(st: &State) -> Value {
 
 fn proxy_json(engine: &Engine, name: &str) -> Option<Value> {
     let ob = engine.outbound(name)?;
+    // Clash reports a failed test as delay 0 and alive=false.
+    let (history, alive) = match engine.history().get(name) {
+        Some((t, d)) => (json!([{ "time": rfc3339(t), "delay": d.map_or(0, |d| d.as_millis() as u64) }]), d.is_some()),
+        None => (json!([]), true),
+    };
     let mut v = json!({
         "name": name,
         "type": ob.kind(),
         "udp": true,
-        "alive": true,
-        "history": [],
+        "alive": alive,
+        "history": history,
         "extra": {},
     });
-    if let Some(sel) = engine.selector(name) {
-        v["now"] = json!(sel.selected());
-        v["all"] = json!(sel.members().collect::<Vec<_>>());
+    if let (Some(now), Some(all)) = (ob.group_now(), ob.group_members()) {
+        v["now"] = json!(now);
+        v["all"] = json!(all);
     }
     Some(v)
 }

@@ -62,6 +62,7 @@ impl Running {
 pub async fn start(cfg: &Validated, opts: StartOptions) -> Result<Running> {
     tv_core::net::set_interface(opts.interface.or_else(|| cfg.config.general.interface.clone()));
     let engine = build_engine(cfg)?;
+    engine.start_health_checks();
     let mut tasks = JoinSet::new();
 
     if let Some(mixed) = &cfg.config.general.mixed {

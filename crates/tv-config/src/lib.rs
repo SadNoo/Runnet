@@ -153,17 +153,23 @@ pub struct SsNode {
 pub enum Group {
     /// Manually selected member; the first one is the default.
     Select(SelectGroup),
+    /// Periodically tests every member and uses the fastest one.
+    UrlTest(TestGroup),
+    /// Uses the first member that passes the health check, in order.
+    Fallback(TestGroup),
 }
 
 impl Group {
     pub fn name(&self) -> &str {
         match self {
             Group::Select(g) => &g.name,
+            Group::UrlTest(g) | Group::Fallback(g) => &g.name,
         }
     }
     pub fn members(&self) -> &[String] {
         match self {
             Group::Select(g) => &g.members,
+            Group::UrlTest(g) | Group::Fallback(g) => &g.members,
         }
     }
 }
@@ -175,6 +181,42 @@ pub struct SelectGroup {
     /// Node names, group names, `DIRECT` or `REJECT`.
     #[serde(rename = "use")]
     pub members: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub struct TestGroup {
+    pub name: String,
+    /// Node names, group names, `DIRECT` or `REJECT`.
+    #[serde(rename = "use")]
+    pub members: Vec<String>,
+    /// Health check URL (http or https); the delay is the time to the first response byte.
+    #[serde(default = "default_test_url")]
+    pub url: String,
+    /// Seconds between health checks (minimum 10).
+    #[serde(default = "default_interval")]
+    pub interval: u64,
+    /// Milliseconds before a check counts as failed.
+    #[serde(default = "default_test_timeout")]
+    pub timeout: u64,
+    /// url-test only: switch only if another member is faster by more than this (ms).
+    #[serde(default = "default_tolerance")]
+    pub tolerance: u64,
+}
+
+pub const DEFAULT_TEST_URL: &str = "https://www.gstatic.com/generate_204";
+
+fn default_test_url() -> String {
+    DEFAULT_TEST_URL.into()
+}
+fn default_interval() -> u64 {
+    300
+}
+fn default_test_timeout() -> u64 {
+    5000
+}
+fn default_tolerance() -> u64 {
+    50
 }
 
 /// A config that passed validation, with rules already parsed.
@@ -222,6 +264,17 @@ impl Config {
         for group in &self.groups {
             if group.members().is_empty() {
                 return Err(ConfigError::EmptyGroup(group.name().into()));
+            }
+            if let Group::UrlTest(t) | Group::Fallback(t) = group {
+                if t.interval < 10 {
+                    return Err(ConfigError::Node {
+                        name: t.name.clone(),
+                        reason: "interval must be at least 10 seconds".into(),
+                    });
+                }
+                if !(t.url.starts_with("http://") || t.url.starts_with("https://")) {
+                    return Err(ConfigError::Node { name: t.name.clone(), reason: "url must be http(s)://".into() });
+                }
             }
             for m in group.members() {
                 if !known(m) {
@@ -417,6 +470,20 @@ rules:
         let v = Config::from_yaml("version: 1\nrules: []\n").unwrap();
         assert_eq!(v.rules.len(), 1);
         assert_eq!(v.rules[0].target, "DIRECT");
+    }
+
+    #[test]
+    fn test_groups() {
+        let y = SAMPLE.replace(
+            "groups:\n  - { name: Proxy, type: select, use: [hk, DIRECT] }",
+            "groups:\n  - { name: Proxy, type: select, use: [Auto, DIRECT] }\n  - { name: Auto, type: url-test, use: [hk, DIRECT], interval: 60 }\n  - { name: F, type: fallback, use: [Auto, hk] }",
+        );
+        let v = Config::from_yaml(&y).unwrap();
+        let Group::UrlTest(t) = &v.config.groups[1] else { panic!() };
+        assert_eq!((t.interval, t.timeout, t.tolerance, t.url.as_str()), (60, 5000, 50, DEFAULT_TEST_URL));
+        assert!(matches!(v.config.groups[2], Group::Fallback(_)));
+        assert!(Config::from_yaml(&y.replace("interval: 60", "interval: 1")).is_err());
+        assert!(Config::from_yaml(&y.replace("interval: 60", "interval: 60, url: ftp://x")).is_err());
     }
 
     #[test]

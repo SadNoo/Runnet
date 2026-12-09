@@ -36,6 +36,16 @@ pub trait Outbound: Send + Sync {
         "Unknown"
     }
 
+    /// For groups: the currently used member.
+    fn group_now(&self) -> Option<String> {
+        None
+    }
+
+    /// For groups: member names in order.
+    fn group_members(&self) -> Option<Vec<String>> {
+        None
+    }
+
     /// For groups: the leaf outbound that would currently be used. Used for logging.
     fn resolve_chain(&self) -> Vec<String> {
         vec![self.name().to_string()]

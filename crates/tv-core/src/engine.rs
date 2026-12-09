@@ -3,14 +3,14 @@ use std::io;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, copy_bidirectional};
+use tokio::io::{AsyncRead, AsyncWrite, copy_bidirectional};
 use tv_config::{Group, Validated};
 
 use crate::address::Address;
 use crate::dns::Dns;
-use crate::group::Selector;
+use crate::group::{DelayHistory, Selector, Strategy, TestSettings, TestedGroup};
 use crate::outbound::{BoxStream, Direct, Outbound, Reject};
 use crate::router::Router;
 use crate::stats::{ConnInfo, CountingStream, CountingUdp, NewConn, Tracker};
@@ -59,6 +59,8 @@ pub struct Engine {
     /// Names in a stable order: builtins, nodes, groups (config order), GLOBAL.
     names: Vec<String>,
     selectors: HashMap<String, Arc<Selector>>,
+    tested: Vec<Arc<TestedGroup>>,
+    history: Arc<DelayHistory>,
     dns: Arc<Dns>,
     mode: RwLock<Mode>,
     tracker: Arc<Tracker>,
@@ -85,29 +87,56 @@ impl Engine {
         // Groups may reference other groups; validation guarantees no cycles,
         // so a depth-first build terminates.
         let groups: HashMap<&str, &Group> = cfg.config.groups.iter().map(|g| (g.name(), g)).collect();
-        let mut selectors = HashMap::new();
-        fn build_group(
-            name: &str,
-            groups: &HashMap<&str, &Group>,
-            outbounds: &mut HashMap<String, Arc<dyn Outbound>>,
-            selectors: &mut HashMap<String, Arc<Selector>>,
-        ) -> Arc<dyn Outbound> {
-            if let Some(ob) = outbounds.get(name) {
+        struct Ctx<'a> {
+            groups: HashMap<&'a str, &'a Group>,
+            outbounds: HashMap<String, Arc<dyn Outbound>>,
+            selectors: HashMap<String, Arc<Selector>>,
+            tested: Vec<Arc<TestedGroup>>,
+            history: Arc<DelayHistory>,
+        }
+        fn build_group(name: &str, cx: &mut Ctx<'_>) -> Arc<dyn Outbound> {
+            if let Some(ob) = cx.outbounds.get(name) {
                 return ob.clone();
             }
-            let group = groups[name];
-            let members = group.members().iter().map(|m| build_group(m, groups, outbounds, selectors)).collect();
-            let sel = match group {
-                Group::Select(_) => Arc::new(Selector::new(name.to_string(), members)),
+            let group = cx.groups[name];
+            let members = group.members().iter().map(|m| build_group(m, cx)).collect();
+            let ob: Arc<dyn Outbound> = match group {
+                Group::Select(_) => {
+                    let sel = Arc::new(Selector::new(name.to_string(), members));
+                    cx.selectors.insert(name.to_string(), sel.clone());
+                    sel
+                }
+                Group::UrlTest(t) | Group::Fallback(t) => {
+                    let strategy = match group {
+                        Group::UrlTest(_) => Strategy::UrlTest { tolerance: Duration::from_millis(t.tolerance) },
+                        _ => Strategy::Fallback,
+                    };
+                    let settings = TestSettings {
+                        url: t.url.clone(),
+                        interval: Duration::from_secs(t.interval),
+                        timeout: Duration::from_millis(t.timeout),
+                    };
+                    let g =
+                        Arc::new(TestedGroup::new(name.to_string(), members, strategy, settings, cx.history.clone()));
+                    cx.tested.push(g.clone());
+                    g
+                }
             };
-            selectors.insert(name.to_string(), sel.clone());
-            outbounds.insert(name.to_string(), sel.clone());
-            sel
+            cx.outbounds.insert(name.to_string(), ob.clone());
+            ob
         }
+        let mut cx = Ctx {
+            groups,
+            outbounds,
+            selectors: HashMap::new(),
+            tested: Vec::new(),
+            history: Arc::new(DelayHistory::default()),
+        };
         for g in &cfg.config.groups {
-            build_group(g.name(), &groups, &mut outbounds, &mut selectors);
+            build_group(g.name(), &mut cx);
             names.push(g.name().into());
         }
+        let Ctx { mut outbounds, mut selectors, tested, history, .. } = cx;
 
         // Implicit GLOBAL group for global mode, unless the config defines one.
         if !outbounds.contains_key(GLOBAL) {
@@ -127,6 +156,8 @@ impl Engine {
             outbounds,
             names,
             selectors,
+            tested,
+            history,
             dns,
             mode: RwLock::new(Mode::Rule),
             tracker: Arc::new(Tracker::default()),
@@ -136,6 +167,18 @@ impl Engine {
 
     pub fn dns(&self) -> &Arc<Dns> {
         &self.dns
+    }
+
+    pub fn history(&self) -> &Arc<DelayHistory> {
+        &self.history
+    }
+
+    /// Start background health checks of url-test / fallback groups.
+    /// Must be called inside a tokio runtime; tasks stop with the runtime.
+    pub fn start_health_checks(&self) {
+        for g in &self.tested {
+            tokio::spawn(g.clone().run());
+        }
     }
 
     pub fn tracker(&self) -> &Arc<Tracker> {
@@ -230,72 +273,17 @@ impl Engine {
         }
     }
 
-    /// Latency of `url` through outbound `name`: time until the first byte of
-    /// the HTTP response (TCP + TLS + request), like Clash's delay test.
+    /// Latency of `url` through outbound `name` (recorded in the delay history).
     pub async fn url_test(&self, name: &str, url: &str, timeout: Duration) -> io::Result<Duration> {
         let outbound = self
             .outbounds
             .get(name)
             .cloned()
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("no outbound `{name}`")))?;
-        let (tls, host, port, path) = parse_http_url(url)?;
-        let start = Instant::now();
-        let fut = async {
-            let stream = outbound.connect_tcp(&Address::domain(&host, port)).await?;
-            let req = format!("HEAD {path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: testv\r\nConnection: close\r\n\r\n");
-            if tls {
-                let name = rustls::pki_types::ServerName::try_from(host.clone())
-                    .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
-                let mut s = tokio_rustls::TlsConnector::from(crate::dns::upstream::default_tls_config())
-                    .connect(name, stream)
-                    .await?;
-                first_byte(&mut s, &req).await
-            } else {
-                let mut s = stream;
-                first_byte(&mut s, &req).await
-            }
-        };
-        match tokio::time::timeout(timeout, fut).await {
-            Ok(Ok(())) => Ok(start.elapsed()),
-            Ok(Err(e)) => Err(e),
-            Err(_) => Err(io::Error::new(io::ErrorKind::TimedOut, "delay test timed out")),
-        }
+        let r = crate::probe::url_test(&*outbound, url, timeout).await;
+        self.history.record(name, r.as_ref().ok().copied());
+        r
     }
-}
-
-async fn first_byte<S: AsyncRead + AsyncWrite + Unpin>(s: &mut S, req: &str) -> io::Result<()> {
-    s.write_all(req.as_bytes()).await?;
-    s.flush().await?;
-    let mut b = [0u8; 1];
-    if s.read(&mut b).await? == 0 {
-        return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "closed without a response"));
-    }
-    Ok(())
-}
-
-/// `http(s)://host[:port][/path]` → (tls, host, port, path).
-fn parse_http_url(url: &str) -> io::Result<(bool, String, u16, String)> {
-    let bad = || io::Error::new(io::ErrorKind::InvalidInput, format!("unsupported url `{url}`"));
-    let (tls, rest) = if let Some(r) = url.strip_prefix("https://") {
-        (true, r)
-    } else if let Some(r) = url.strip_prefix("http://") {
-        (false, r)
-    } else {
-        return Err(bad());
-    };
-    let (authority, path) = match rest.find('/') {
-        Some(i) => (&rest[..i], &rest[i..]),
-        None => (rest, "/"),
-    };
-    let default_port = if tls { 443 } else { 80 };
-    let (host, port) = match authority.rsplit_once(':') {
-        Some((h, p)) if !h.contains(':') => (h, p.parse().map_err(|_| bad())?),
-        _ => (authority, default_port),
-    };
-    if host.is_empty() {
-        return Err(bad());
-    }
-    Ok((tls, host.to_string(), port, path.to_string()))
 }
 
 pub struct UdpFlow {
@@ -328,20 +316,6 @@ impl Connection {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn urls() {
-        assert_eq!(
-            parse_http_url("http://www.gstatic.com/generate_204").unwrap(),
-            (false, "www.gstatic.com".into(), 80, "/generate_204".into())
-        );
-        assert_eq!(
-            parse_http_url("https://cp.cloudflare.com").unwrap(),
-            (true, "cp.cloudflare.com".into(), 443, "/".into())
-        );
-        assert_eq!(parse_http_url("http://127.0.0.1:8080/x").unwrap(), (false, "127.0.0.1".into(), 8080, "/x".into()));
-        assert!(parse_http_url("ftp://x").is_err());
-    }
 
     #[test]
     fn modes() {

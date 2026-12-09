@@ -17,6 +17,8 @@ struct ControlAPI {
         let name: String
         let now: String
         let members: [String]
+        /// Only select groups can be switched by hand; url-test / fallback pick automatically.
+        let selectable: Bool
     }
 
     private func request(_ path: String, method: String = "GET", body: [String: String]? = nil) -> URLRequest {
@@ -41,16 +43,16 @@ struct ControlAPI {
         return data
     }
 
-    /// Selector groups in config order (GLOBAL last).
+    /// Groups (select, url-test, fallback) in config order (GLOBAL last).
     func groups() async throws -> [Group] {
         struct All: Decodable { let proxies: [String: Proxy] }
         let all = try JSONDecoder().decode(All.self, from: try await send(request("proxies")))
         // The API returns a JSON object; order by the GLOBAL group's member list.
         let order = all.proxies["GLOBAL"]?.all ?? []
-        let selectors = all.proxies.values.filter { $0.type == "Selector" }
-        return selectors
+        let groups = all.proxies.values.filter { ["Selector", "URLTest", "Fallback"].contains($0.type) }
+        return groups
             .sorted { (order.firstIndex(of: $0.name) ?? Int.max, $0.name) < (order.firstIndex(of: $1.name) ?? Int.max, $1.name) }
-            .map { Group(name: $0.name, now: $0.now ?? "", members: $0.all ?? []) }
+            .map { Group(name: $0.name, now: $0.now ?? "", members: $0.all ?? [], selectable: $0.type == "Selector") }
     }
 
     func select(group: String, member: String) async throws {

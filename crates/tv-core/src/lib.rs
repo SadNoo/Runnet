@@ -12,6 +12,7 @@ pub mod inbound;
 pub mod logs;
 pub mod net;
 pub mod outbound;
+pub mod probe;
 pub mod router;
 pub mod stats;
 #[cfg(unix)]
