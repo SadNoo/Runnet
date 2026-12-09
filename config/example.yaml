@@ -81,6 +81,9 @@ nodes:
   # 也支持旧版 AEAD：aes-128-gcm / aes-256-gcm / chacha20-ietf-poly1305
   - { name: jp-ss, type: ss, server: 203.0.113.10, port: 8388, method: chacha20-ietf-poly1305, password: "my-password" }
 
+  # mieru（底层 TCP；UDP 通过会话内的 SOCKS5 UDP associate 转发）
+  # - { name: tw-mieru, type: mieru, server: tw.example.com, port: 2999, username: alice, password: "my-password" }
+
 groups:
   # select：手动选择，第一个成员是默认值。另外还有一个自动生成的 GLOBAL 组，给全局模式用
   - { name: Proxy, type: select, use: [Auto, hk-ss, jp-ss, DIRECT] }

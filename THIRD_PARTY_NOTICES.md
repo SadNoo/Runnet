@@ -10,6 +10,7 @@ testv 本身以 MIT 许可证发布（见 [LICENSE](LICENSE)）。本文件列�
 |---|---|---|---|
 | ring | AES-GCM / ChaCha20-Poly1305（SS 的 AEAD）、rustls 加密后端 | Apache-2.0 AND ISC | https://github.com/briansmith/ring |
 | RustCrypto: aes / chacha20poly1305 / hkdf / sha1 / md-5 | AES 单块加密与 XChaCha20-Poly1305（SS-2022 UDP）、旧版 SS 的密钥派生 | MIT OR Apache-2.0 | https://github.com/RustCrypto |
+| sha2 / pbkdf2 | Mieru 密钥派生 | MIT OR Apache-2.0 | https://github.com/RustCrypto |
 | blake3 | SS-2022 密钥派生 | CC0-1.0 OR Apache-2.0 | https://github.com/BLAKE3-team/BLAKE3 |
 | base64 / rand | SS-2022 密钥解码、随机数 | MIT OR Apache-2.0 | https://github.com/marshallpierce/rust-base64 |
 | shadowsocks (shadowsocks-rust) | **仅测试使用**：作为独立实现的服务端，验证我们自研 SS 客户端的互通性（运行时不再依赖） | MIT | https://github.com/shadowsocks/shadowsocks-rust |
@@ -45,6 +46,7 @@ testv 本身以 MIT 许可证发布（见 [LICENSE](LICENSE)）。本文件列�
 | Clash (原版) | 配置格式、策略组概念 | GPL-3.0 | https://github.com/Dreamacro/clash（已归档） |
 | Surge | 规则行语法（`TYPE,VALUE,POLICY`）、功能设计参考；仅做配置格式兼容 | 闭源商业软件 | https://nssurge.com |
 | Xray-core | VLESS / REALITY / Vision 协议行为参考（规划中） | MPL-2.0 | https://github.com/XTLS/Xray-core |
+| mieru (enfein/mieru) | **Mieru 协议**：依据其公开协议文档 `docs/protocol.md`，并用其官方客户端/服务端做黑盒观察（抓取线上字节、用文档中的密钥算法解密，观察会话建立、SOCKS5 请求/应答、关闭流程、UDP 封装）。**没有阅读或使用其源代码**。官方服务端 mita 只作为 CI 里的互通测试对端，从源码单独编译运行，不随本项目分发 | GPL-3.0 | https://github.com/enfein/mieru |
 | WireGuard (wireguard-apple) | 在 Network Extension 进程里查找 utun 文件描述符的方法（`getsockopt(UTUN_OPT_IFNAME)` 遍历 fd） | MIT | https://github.com/WireGuard/wireguard-apple |
 | metacubexd / zashboard | 控制 API 兼容的目标面板；菜单里「Open Dashboard」打开 metacubexd 网页版（只链接，不打包代码） | 见各自仓库 | https://github.com/MetaCubeX/metacubexd |
 | RFC 8484 / RFC 7858 / RFC 8305 | DoH、DoT、Happy Eyeballs 规范 | — | https://www.rfc-editor.org |
@@ -67,6 +69,5 @@ testv 本身以 MIT 许可证发布（见 [LICENSE](LICENSE)）。本文件列�
 | Hysteria | Hysteria2 协议规范 | MIT |
 | uTLS | REALITY 过渡期 TLS 指纹（Go 桥接） | BSD-3-Clause |
 | anytls-go | AnyTLS 协议规范 | 待核实 |
-| mieru | Mieru 协议规范 | 待核实（可能是 GPL-3.0，只能参考规范） |
 
 > 名称说明：Surge、Clash、sing-box 等名称和商标归各自所有者。本项目和它们没有关联，只是兼容它们的配置格式。

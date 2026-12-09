@@ -16,6 +16,7 @@ pub fn build_nodes(cfg: &Validated, dns: &Arc<Dns>) -> Result<HashMap<String, Ar
     for node in &cfg.config.nodes {
         let ob: Arc<dyn Outbound> = match node {
             Node::Ss(n) => Arc::new(tv_proto_ss::SsOutbound::new(n, dns.clone())?),
+            Node::Mieru(n) => Arc::new(tv_proto_mieru::MieruOutbound::new(n, dns.clone())),
         };
         nodes.insert(node.name().to_string(), ob);
     }

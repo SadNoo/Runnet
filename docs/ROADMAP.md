@@ -40,7 +40,8 @@
 
 ## P2 协议
 
-- [ ] Mieru（按协议文档自研；官方实现为 GPL，不参考其代码）
+- [x] Mieru（TCP 底层；TCP 与 UDP 转发）。按协议文档 + 黑盒观察自研，与官方 mita 互通测试
+- [ ] Mieru UDP 底层（自带重传/确认的可靠传输）
 - [ ] TLS 类协议一起做（共用 TLS / 指纹层）：
   - [ ] AnyTLS
   - [ ] VLESS + TLS，然后是 REALITY + Vision

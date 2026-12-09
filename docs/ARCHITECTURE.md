@@ -35,6 +35,7 @@ tv-core 内部
 | `tv-config` | YAML 配置模型、严格解析、规则解析、校验（重名、未知引用、组循环、DNS 上游、TUN 不能用 system DNS）、JSON Schema |
 | `tv-core` | `Address`、`Outbound` / `UdpSession` trait、DIRECT / REJECT、策略组、路由、Engine、DNS、TUN、mixed 入站、统计、控制 API、日志广播 |
 | `tv-proto-ss` | Shadowsocks 出站（TCP + UDP），自研实现：AEAD 与 AEAD-2022（含多用户身份头） |
+| `tv-proto-mieru` | mieru 出站（TCP 底层，TCP + UDP 转发），按公开协议文档与黑盒观察自研 |
 | `tv-runtime` | 用一份配置启动完整内核：节点、Engine、各入站、API。CLI 和 Network Extension 共用 |
 | `tv-ffi` | 给 Apple 外壳用的 C ABI（staticlib），头文件在 `apple/Core/tv_ffi.h` |
 | `tv-cli` | 可执行文件 `tv`：`run` / `check` / `schema`；以 root 运行时可以自己创建 TUN |
@@ -98,6 +99,19 @@ Tailscale、REALITY（uTLS）和 Mieru 先用 Go 实现：
 - HTTP：`/version`、`/configs`（GET，PATCH 切换模式）、`/proxies`（列表、`PUT` 选择）、`/proxies/:name/delay`、`/group`、`/group/:name/delay`、`/rules`、`/connections`（列表、关闭单个或全部）
 - WebSocket：`/traffic`、`/connections`、`/logs`、`/memory`
 - 鉴权：`Authorization: Bearer <secret>`，或者在 URL 里加 `?token=`（浏览器的 WebSocket 没法设置请求头）
+
+## Mieru 协议实现说明
+
+官方实现是 GPL-3.0，本项目是 MIT，所以没有读它的源代码。依据是公开协议文档，加上对官方客户端/服务端的黑盒观察：在两者之间放一个抓包中转，用文档里的密钥算法解密线上数据，看实际行为。文档没写、靠观察确定的部分：
+
+- nonce：24 字节，按**大端**整数每次加密后加 1；每个方向只在第一段出现。末 4 字节 = SHA256(用户名 + nonce 前 16 字节) 的前 4 字节
+- 时间盐：Unix 时间取整到最近的 2 分钟；对方第一段要用前后各一个时间槽尝试
+- 会话建立：客户端第一段 `openSessionRequest`（seq 0）的负载就是 SOCKS5 请求（`05 01 00 ...` 或 UDP ASSOCIATE `05 03 00 ...`），没有 SOCKS5 方法协商；服务端回 `openSessionResponse`，再用第一个数据段（seq 1）回 SOCKS5 应答
+- 数据段：每个方向 seq 递增；TCP 底层下没有 ACK 段，`unack` 为 0、窗口约 4096；单段最多 32768 字节；prefix / suffix 为随机填充
+- 关闭：一方 `closeSessionRequest`，另一方 `closeSessionResponse`
+- UDP：会话内每个数据报封装为 `0x00 | 长度(2) | SOCKS5 UDP 包 | 0xff`
+
+尚未实现：mieru 的 UDP 底层（自带重传的可靠传输）、多会话复用一条连接、低熵编码（只有客户端先请求时服务端才会使用，我们不请求）。
 
 ## 已知问题与修复记录
 

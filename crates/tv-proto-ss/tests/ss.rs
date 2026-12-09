@@ -180,6 +180,7 @@ rules:
         tv_config::Node::Ss(n) => {
             (n.name.clone(), Arc::new(SsOutbound::new(n, dns.clone()).unwrap()) as Arc<dyn Outbound>)
         }
+        _ => unreachable!("only ss nodes in this config"),
     });
     let engine = Arc::new(Engine::build(&cfg, dns.clone(), ss.collect::<HashMap<_, _>>()).unwrap());
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -349,7 +350,7 @@ rules:
     );
     let cfg = Config::from_yaml(&yaml).unwrap();
     let dns = Dns::new(&cfg).unwrap();
-    let tv_config::Node::Ss(n) = &cfg.config.nodes[0];
+    let tv_config::Node::Ss(n) = &cfg.config.nodes[0] else { panic!("ss node expected") };
     let nodes =
         HashMap::from([(n.name.clone(), Arc::new(SsOutbound::new(n, dns.clone()).unwrap()) as Arc<dyn Outbound>)]);
     let engine = Arc::new(Engine::build(&cfg, dns, nodes).unwrap());

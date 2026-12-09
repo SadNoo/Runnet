@@ -63,6 +63,36 @@ jobs:
           echo "bin=$bin" >> "$GITHUB_OUTPUT"
       - run: sudo ${{ steps.build.outputs.bin }} --ignored --nocapture
 
+  interop-mieru:
+    # Our mieru client against the official server (mita, GPL-3.0), built
+    # here only as a test peer; it is not part of our code or binaries.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+      - name: Build official mieru server (test peer)
+        run: |
+          mkdir -p /tmp/mieru
+          GOBIN=/tmp/mieru go install github.com/enfein/mieru/v3/cmd/mita@v3.40.0 \
+            || (git clone --depth 1 https://github.com/enfein/mieru /tmp/mieru-src \
+                && cd /tmp/mieru-src && CGO_ENABLED=0 go build -o /tmp/mieru/mita ./cmd/mita)
+          /tmp/mieru/mita version
+      - name: Build test binary
+        id: build
+        run: |
+          bin=$(cargo test -p tv-proto-mieru --test mita_interop --no-run --message-format=json \
+                | jq -r 'select(.profile.test == true and .executable != null) | .executable')
+          echo "bin=$bin" >> "$GITHUB_OUTPUT"
+      - name: Run against mita
+        run: |
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin mita || true
+          sudo mkdir -p /var/run/mita
+          sudo env MITA_BIN=/tmp/mieru/mita ${{ steps.build.outputs.bin }} --nocapture
+
   interop-sing-box:
     runs-on: ubuntu-latest
     steps:

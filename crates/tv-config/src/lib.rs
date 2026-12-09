@@ -238,14 +238,45 @@ fn default_listen() -> IpAddr {
 pub enum Node {
     /// Shadowsocks (AEAD and AEAD-2022 ciphers).
     Ss(SsNode),
+    /// mieru (TCP transport).
+    Mieru(MieruNode),
 }
 
 impl Node {
     pub fn name(&self) -> &str {
         match self {
             Node::Ss(n) => &n.name,
+            Node::Mieru(n) => &n.name,
         }
     }
+
+    pub fn server(&self) -> &str {
+        match self {
+            Node::Ss(n) => &n.server,
+            Node::Mieru(n) => &n.server,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub struct MieruNode {
+    pub name: String,
+    /// Hostname or IP address of the server.
+    pub server: String,
+    pub port: u16,
+    pub username: String,
+    pub password: String,
+    /// Underlay transport. Only `tcp` is supported for now.
+    #[serde(default = "default_mieru_transport")]
+    pub transport: String,
+    /// Relay UDP (SOCKS5 UDP associate inside a mieru session).
+    #[serde(default = "yes")]
+    pub udp: bool,
+}
+
+fn default_mieru_transport() -> String {
+    "tcp".into()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -371,11 +402,22 @@ impl Config {
         let known = |n: &str| BUILTIN_OUTBOUNDS.contains(&n) || names.contains(n);
 
         for node in &self.nodes {
-            match node {
-                Node::Ss(n) if n.server.is_empty() => {
-                    return Err(ConfigError::Node { name: n.name.clone(), reason: "server is empty".into() });
+            if node.server().is_empty() {
+                return Err(ConfigError::Node { name: node.name().into(), reason: "server is empty".into() });
+            }
+            if let Node::Mieru(m) = node {
+                if !m.transport.eq_ignore_ascii_case("tcp") {
+                    return Err(ConfigError::Node {
+                        name: m.name.clone(),
+                        reason: format!("mieru transport `{}` is not supported yet (use tcp)", m.transport),
+                    });
                 }
-                Node::Ss(_) => {}
+                if m.username.is_empty() || m.password.is_empty() {
+                    return Err(ConfigError::Node {
+                        name: m.name.clone(),
+                        reason: "username and password are required".into(),
+                    });
+                }
             }
         }
 

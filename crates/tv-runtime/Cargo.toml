@@ -11,4 +11,5 @@ tokio = { version = "1.54.1", features = ["full"] }
 tracing = "0.1.44"
 tv-config = { version = "0.1.0", path = "../tv-config" }
 tv-core = { version = "0.1.0", path = "../tv-core" }
+tv-proto-mieru = { version = "0.1.0", path = "../tv-proto-mieru" }
 tv-proto-ss = { version = "0.1.0", path = "../tv-proto-ss" }
