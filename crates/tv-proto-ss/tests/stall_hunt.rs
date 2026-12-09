@@ -120,3 +120,18 @@ async fn b_bare() {
     }
     let _ = Arc::new(());
 }
+
+/// C: bare ProxyClientStream, but the TCP socket comes from our dialer.
+#[tokio::test]
+#[ignore]
+async fn c_bare_our_socket() {
+    let e = echo_server().await;
+    for (method, password) in CASES {
+        let server = ss_server(method, password).await;
+        let cfg = ServerConfig::new(server, *password, method.parse().unwrap()).unwrap();
+        let ctx = SsContext::new_shared(ServerType::Local);
+        let tcp = tv_core::net::tcp_connect(server).await.unwrap();
+        let s = ProxyClientStream::from_stream(ctx, tcp, &cfg, SsAddress::SocketAddress(e));
+        echo(s, &format!("C {method}")).await;
+    }
+}
