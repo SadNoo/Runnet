@@ -100,9 +100,13 @@ async fn echo_all_methods() {
         let (mut r, mut w) = tokio::io::split(&mut s);
         let sent = std::sync::atomic::AtomicUsize::new(0);
         let send = async {
-            for chunk in payload.chunks(65536) {
-                w.write_all(chunk).await.unwrap();
-                sent.fetch_add(chunk.len(), std::sync::atomic::Ordering::Relaxed);
+            // Same as write_all(&payload) (one big buffer per call), but counted.
+            let mut off = 0;
+            while off < payload.len() {
+                let k = w.write(&payload[off..]).await.unwrap();
+                assert!(k > 0);
+                off += k;
+                sent.store(off, std::sync::atomic::Ordering::Relaxed);
             }
             w.flush().await.unwrap();
         };
