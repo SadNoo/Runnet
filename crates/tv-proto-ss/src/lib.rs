@@ -183,6 +183,8 @@ enum FirstPacket {
     Pending,
     /// The timer fired; an empty write (header only) is in flight.
     HeaderOnly,
+    /// The header-only write completed; flushing it.
+    HeaderFlush,
     /// A client write carrying the header is in flight.
     WithPayload,
     /// Header is on the wire; plain pass-through from here on.
@@ -192,7 +194,13 @@ enum FirstPacket {
 impl<S: AsyncWrite + Unpin> SsStream<S> {
     /// Drives a header-only write to completion.
     fn poll_header_only(&mut self, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        ready!(Pin::new(&mut self.inner).poll_write(cx, &[]))?;
+        if self.state == FirstPacket::HeaderOnly {
+            ready!(Pin::new(&mut self.inner).poll_write(cx, &[]))?;
+            // The header is written: never issue the empty write again, even
+            // if the flush below is Pending. A second empty write would go
+            // out as an extra (empty) encrypted chunk.
+            self.state = FirstPacket::HeaderFlush;
+        }
         ready!(Pin::new(&mut self.inner).poll_flush(cx))?;
         self.state = FirstPacket::Done;
         Poll::Ready(Ok(()))
@@ -209,7 +217,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncRead for SsStream<S> {
                 this.state = FirstPacket::HeaderOnly;
             }
         }
-        if this.state == FirstPacket::HeaderOnly {
+        if matches!(this.state, FirstPacket::HeaderOnly | FirstPacket::HeaderFlush) {
             ready!(this.poll_header_only(cx))?;
         }
         Pin::new(&mut this.inner).poll_read(cx, buf)
@@ -221,7 +229,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncWrite for SsStream<S> {
         let this = &mut *self;
         match this.state {
             FirstPacket::Done => return Pin::new(&mut this.inner).poll_write(cx, buf),
-            FirstPacket::HeaderOnly => {
+            FirstPacket::HeaderOnly | FirstPacket::HeaderFlush => {
                 ready!(this.poll_header_only(cx))?;
                 return Pin::new(&mut this.inner).poll_write(cx, buf);
             }
