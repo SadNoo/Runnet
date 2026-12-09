@@ -83,8 +83,34 @@ async fn handle_tcp(mut tcp: IpStackTcpStream, src: SocketAddr, dst: SocketAddr,
         close_tcp(&mut tcp).await;
         return;
     };
-    match engine.connect(src, TAG, &target).await {
-        Ok(conn) => conn.relay(&mut tcp).await,
+
+    // Connections straight to an IP: try to recover the domain from the first bytes.
+    let sniff = engine.sniff_config();
+    let (early, route, dial) = match &target {
+        Address::Ip(ip) if sniff.enable && sniff.ports.contains(&ip.port()) => {
+            let timeout = std::time::Duration::from_millis(sniff.timeout);
+            let (early, host) = crate::sniff::sniff_stream(&mut tcp, timeout).await;
+            match host {
+                Some(h) => {
+                    tracing::debug!(%src, %dst, host = %h, "sniffed");
+                    let domain = Address::Domain(h, ip.port());
+                    let dial = if sniff.override_destination { domain.clone() } else { target.clone() };
+                    (early, domain, dial)
+                }
+                None => (early, target.clone(), target.clone()),
+            }
+        }
+        _ => (Vec::new(), target.clone(), target.clone()),
+    };
+
+    match engine.connect_routed(src, TAG, &route, &dial).await {
+        Ok(mut conn) => {
+            // Bytes consumed while sniffing go out first.
+            if !early.is_empty() && conn.stream.write_all(&early).await.is_err() {
+                return;
+            }
+            conn.relay(&mut tcp).await
+        }
         // Dropping the stream alone leaves the app waiting; close it.
         Err(_) => close_tcp(&mut tcp).await,
     }

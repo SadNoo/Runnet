@@ -53,6 +53,13 @@ dns:
     range: 198.18.0.0/15
     # exclude: ["+.lan", "+.local", "time.apple.com"]   # 这些域名返回真实 IP（默认已包含常见的）
 
+# 嗅探：TUN 模式下应用直接连 IP 时，从 TLS SNI / HTTP Host 里找回域名，让域名规则照样生效
+sniff:
+  enable: true
+  ports: [80, 443, 8080, 8443]   # 只嗅探这些端口，SSH 等服务端先发数据的协议不受影响
+  override-destination: true     # 用嗅探到的域名去连接（交给代理服务器解析）；false 则只用于匹配规则
+  timeout: 300                   # 等待首包的毫秒数
+
 # 控制 API（兼容 Clash）：菜单栏 App、metacubexd / zashboard 等面板用它
 api:
   listen: 127.0.0.1:9090

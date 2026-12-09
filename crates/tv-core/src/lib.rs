@@ -14,6 +14,7 @@ pub mod net;
 pub mod outbound;
 pub mod probe;
 pub mod router;
+pub mod sniff;
 pub mod stats;
 #[cfg(unix)]
 pub mod tun;

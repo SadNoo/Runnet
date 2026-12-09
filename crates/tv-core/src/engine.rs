@@ -64,6 +64,7 @@ pub struct Engine {
     dns: Arc<Dns>,
     mode: RwLock<Mode>,
     tracker: Arc<Tracker>,
+    sniff: tv_config::Sniff,
     next_id: AtomicU64,
 }
 
@@ -161,12 +162,17 @@ impl Engine {
             dns,
             mode: RwLock::new(Mode::Rule),
             tracker: Arc::new(Tracker::default()),
+            sniff: cfg.config.sniff.clone(),
             next_id: AtomicU64::new(1),
         })
     }
 
     pub fn dns(&self) -> &Arc<Dns> {
         &self.dns
+    }
+
+    pub fn sniff_config(&self) -> &tv_config::Sniff {
+        &self.sniff
     }
 
     pub fn history(&self) -> &Arc<DelayHistory> {
@@ -247,11 +253,23 @@ impl Engine {
 
     /// Route `target` and open the outbound connection.
     pub async fn connect(&self, source: SocketAddr, inbound: &str, target: &Address) -> io::Result<Connection> {
+        self.connect_routed(source, inbound, target, target).await
+    }
+
+    /// Route by `route` (e.g. a sniffed domain) but connect to `dial`.
+    pub async fn connect_routed(
+        &self,
+        source: SocketAddr,
+        inbound: &str,
+        route: &Address,
+        dial: &Address,
+    ) -> io::Result<Connection> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
-        let (outbound, rule) = self.route(target).await;
+        let (outbound, rule) = self.route(route).await;
         let chain = outbound.resolve_chain();
         let via = chain.join(" -> ");
-        match outbound.connect_tcp(target).await {
+        let target = route;
+        match outbound.connect_tcp(dial).await {
             Ok(stream) => {
                 tracing::info!(id, %source, inbound, %target, rule = %rule, via = %via, "tcp connected");
                 let guard = self.tracker.register(NewConn {

@@ -108,7 +108,11 @@ dns:
 tun:
   address: 172.29.0.1/30
   dns: 172.29.0.2
+sniff:
+  ports: [{tcp_port}]
 rules:
+  - "DOMAIN,sniffed.test,DIRECT"
+  - "IP-CIDR,10.98.0.0/24,REJECT,no-resolve"
   - "IP-CIDR,10.99.0.0/24,REJECT,no-resolve"
   - "DOMAIN-SUFFIX,blocked.test,REJECT"
   - "FINAL,DIRECT"
@@ -124,6 +128,7 @@ rules:
     ip(&format!("link set {IFACE} up"));
     ip(&format!("route add 198.18.0.0/16 dev {IFACE}"));
     ip(&format!("route add 10.99.0.0/24 dev {IFACE}"));
+    ip(&format!("route add 10.98.0.0/24 dev {IFACE}"));
     tokio::spawn(tv_core::tun::serve(device, tun_cfg, engine));
 
     // DNS through the TUN returns a fake IP.
@@ -160,6 +165,20 @@ rules:
     let mut b = [0u8; 1];
     let r = timeout(Duration::from_secs(5), s.read(&mut b)).await.expect("rejected connection should close");
     assert!(matches!(r, Ok(0) | Err(_)), "REJECT must not deliver data");
+
+    // Sniffing: a plain IP that the IP rule would REJECT, but the HTTP Host
+    // header names a domain with a DIRECT rule (resolved to the echo server).
+    let mut s = timeout(Duration::from_secs(5), TcpStream::connect(("10.98.0.9", tcp_port))).await.unwrap().unwrap();
+    let req = b"GET / HTTP/1.1\r\nHost: sniffed.test\r\n\r\n";
+    s.write_all(req).await.unwrap();
+    let mut back = vec![0u8; req.len()];
+    timeout(Duration::from_secs(5), s.read_exact(&mut back)).await.expect("sniffed connection served").unwrap();
+    assert_eq!(&back, req, "bytes read while sniffing are forwarded");
+    // Same IP without a recognizable protocol: the IP rule applies (REJECT).
+    let mut s = timeout(Duration::from_secs(5), TcpStream::connect(("10.98.0.9", tcp_port))).await.unwrap().unwrap();
+    s.write_all(b"\x00\x01binary").await.unwrap();
+    let r = timeout(Duration::from_secs(5), s.read(&mut b)).await.expect("unsniffable connection closed");
+    assert!(matches!(r, Ok(0) | Err(_)));
 
     // IP rule on a real IP.
     let mut s = timeout(Duration::from_secs(5), TcpStream::connect(("10.99.0.7", 80))).await.unwrap().unwrap();

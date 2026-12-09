@@ -70,6 +70,45 @@ pub struct Config {
     /// Clash-compatible control API.
     #[serde(default)]
     pub api: Option<Api>,
+    /// Recover domains from TLS SNI / HTTP Host for TUN connections to IPs.
+    #[serde(default)]
+    pub sniff: Sniff,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub struct Sniff {
+    #[serde(default = "yes")]
+    pub enable: bool,
+    /// Destination ports to sniff. Other ports (SSH, mail...) are never delayed.
+    #[serde(default = "default_sniff_ports")]
+    pub ports: Vec<u16>,
+    /// Connect to the sniffed domain instead of the IP (the proxy server
+    /// resolves it). `false`: use the domain only for rule matching.
+    #[serde(default = "yes")]
+    pub override_destination: bool,
+    /// Milliseconds to wait for the first bytes.
+    #[serde(default = "default_sniff_timeout")]
+    pub timeout: u64,
+}
+
+impl Default for Sniff {
+    fn default() -> Self {
+        Self {
+            enable: true,
+            ports: default_sniff_ports(),
+            override_destination: true,
+            timeout: default_sniff_timeout(),
+        }
+    }
+}
+
+fn default_sniff_ports() -> Vec<u16> {
+    vec![80, 443, 8080, 8443]
+}
+
+fn default_sniff_timeout() -> u64 {
+    300
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
