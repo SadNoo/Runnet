@@ -85,8 +85,6 @@ async fn throughput() {
                 });
             }
         });
-        let c = SsStream::client(TcpStream::connect(ours).await.unwrap(), keys, Address::Ip(target));
-        let ours_mbps = pump(c).await;
 
         // The crate on both ends.
         let cfg =
@@ -104,13 +102,24 @@ async fn throughput() {
             }
         });
         let ccfg = ServerConfig::new(theirs, password, method.parse().unwrap()).unwrap();
-        let c = ProxyClientStream::from_stream(
-            SsContext::new_shared(ServerType::Local),
-            TcpStream::connect(theirs).await.unwrap(),
-            &ccfg,
-            SsAddress::SocketAddress(target),
-        );
-        let crate_mbps = pump(c).await;
-        println!("{method:32} ours {ours_mbps:8.0} MiB/s   shadowsocks crate {crate_mbps:8.0} MiB/s");
+        // Alternate the two, several rounds, and compare medians: the
+        // machine is shared, single runs are noisy.
+        let (mut o, mut t) = (Vec::new(), Vec::new());
+        for _ in 0..7 {
+            let c = SsStream::client(TcpStream::connect(ours).await.unwrap(), keys.clone(), Address::Ip(target));
+            o.push(pump(c).await);
+            let c = ProxyClientStream::from_stream(
+                SsContext::new_shared(ServerType::Local),
+                TcpStream::connect(theirs).await.unwrap(),
+                &ccfg,
+                SsAddress::SocketAddress(target),
+            );
+            t.push(pump(c).await);
+        }
+        let med = |v: &mut Vec<f64>| {
+            v.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            v[v.len() / 2]
+        };
+        println!("{method:32} median ours {:6.0} MiB/s   shadowsocks crate {:6.0} MiB/s", med(&mut o), med(&mut t));
     }
 }

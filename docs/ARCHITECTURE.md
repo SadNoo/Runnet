@@ -34,7 +34,7 @@ tv-core 内部
 |---|---|
 | `tv-config` | YAML 配置模型、严格解析、规则解析、校验（重名、未知引用、组循环、DNS 上游、TUN 不能用 system DNS）、JSON Schema |
 | `tv-core` | `Address`、`Outbound` / `UdpSession` trait、DIRECT / REJECT、策略组、路由、Engine、DNS、TUN、mixed 入站、统计、控制 API、日志广播 |
-| `tv-proto-ss` | Shadowsocks 出站（TCP + UDP） |
+| `tv-proto-ss` | Shadowsocks 出站（TCP + UDP），自研实现：AEAD 与 AEAD-2022（含多用户身份头） |
 | `tv-runtime` | 用一份配置启动完整内核：节点、Engine、各入站、API。CLI 和 Network Extension 共用 |
 | `tv-ffi` | 给 Apple 外壳用的 C ABI（staticlib），头文件在 `apple/Core/tv_ffi.h` |
 | `tv-cli` | 可执行文件 `tv`：`run` / `check` / `schema`；以 root 运行时可以自己创建 TUN |
@@ -101,10 +101,11 @@ Tailscale、REALITY（uTLS）和 Mieru 先用 Go 实现：
 
 ## 已知问题与修复记录
 
-- **shadowsocks crate 首包截断**：`ProxyClientStream` 把头部和第一段数据打包成一个 AEAD chunk。超过 chunk 上限的部分会被截断，但仍然报告“已全部写入”。`tv-proto-ss` 的包装层把首次写入限制在 8KB 以内，并用状态机保证 Pending 后重试时传入的缓冲区不变。
-- **服务端先说话的协议**：SS 头部只随第一次写入发出。客户端 100ms 内没有发数据，就单独发出头部。
-- **shadowsocks crate 双向高负载偶发卡死**（未修复，crate 内部问题）：在 4 个测试进程同时运行的高负载下，同时双向传输 1MB 时约 1%～2% 的连接最后几 KB 数据停在进程内存里、再无唤醒。已用对照实验排除本项目代码：直接用 crate 的 `ProxyClientStream` 概率相同；单向传输、`none`（不加密）、普通 TCP 中转均为 0。SS-2022 比旧版 AEAD 更常见。复现与对照测试见 `crates/tv-proto-ss/tests/stall_hunt.rs`（默认忽略，`-- --ignored` 运行）。计划：自研 SS 流实现替换。
-- `tv-proto-ss` 包装层曾有一个 bug：补发请求头的空写在 flush Pending 后会被重复执行，导致多发一个空加密块；已修复（`HeaderFlush` 状态）。
+- **已用自研 SS 实现替换 shadowsocks crate**（`crates/tv-proto-ss/src/{crypto,tcp,udp}.rs`），原因是该 crate 客户端的两个问题：
+  - 首包截断：头部和首段数据超过一个 AEAD 块上限时被截断，但仍报告全部写入；
+  - 双向高负载下偶发卡死：同时双向传输时约 1%～2% 的连接最后几 KB 停在进程内存中不再被唤醒。对照实验（`tests/stall_hunt.rs`，每组 600 次）：crate 客户端对 crate 服务端 20 次，自研客户端对 crate 服务端 0 次，自研对自研 0 次，普通 TCP 中转 0 次，所以问题在 crate 的客户端一侧。
+  - 自研实现的读路径只在底层 socket 返回 Pending 时才返回 Pending；写路径如实报告接受的字节数，由 flush 推送缓冲。性能与 crate 持平（`tests/bench.rs`，7 轮中位数）。
+- 服务端先说话的协议：客户端 100ms 内没有发数据，就单独发出带填充的请求头。
 - HTTP 明文代理：同一个 keep-alive 连接上的后续请求会原样转发到第一个目标。
 - TUN 模式下目标是真实 IP（应用绕过了 DNS，直接连 IP）时，只有 IP 规则能匹配。TLS SNI / HTTP Host 嗅探在计划中。
 - ICMP（ping）还不转发。

@@ -8,10 +8,12 @@ testv 本身以 MIT 许可证发布（见 [LICENSE](LICENSE)）。本文件列�
 
 | 项目 | 用途 | 许可证 | 地址 |
 |---|---|---|---|
-| shadowsocks (shadowsocks-rust) | SS AEAD / AEAD-2022 客户端加解密与流封装 | MIT | https://github.com/shadowsocks/shadowsocks-rust |
-| shadowsocks-crypto | SS 加密算法 | MIT | https://github.com/shadowsocks/shadowsocks-crypto |
+| ring | AES-GCM / ChaCha20-Poly1305（SS 的 AEAD）、rustls 加密后端 | Apache-2.0 AND ISC | https://github.com/briansmith/ring |
+| RustCrypto: aes / chacha20poly1305 / hkdf / sha1 / md-5 | AES 单块加密与 XChaCha20-Poly1305（SS-2022 UDP）、旧版 SS 的密钥派生 | MIT OR Apache-2.0 | https://github.com/RustCrypto |
+| blake3 | SS-2022 密钥派生 | CC0-1.0 OR Apache-2.0 | https://github.com/BLAKE3-team/BLAKE3 |
+| base64 / rand | SS-2022 密钥解码、随机数 | MIT OR Apache-2.0 | https://github.com/marshallpierce/rust-base64 |
+| shadowsocks (shadowsocks-rust) | **仅测试使用**：作为独立实现的服务端，验证我们自研 SS 客户端的互通性（运行时不再依赖） | MIT | https://github.com/shadowsocks/shadowsocks-rust |
 | tokio | 异步运行时 | MIT | https://github.com/tokio-rs/tokio |
-| aws-lc-rs | 加密后端（经 shadowsocks-crypto 引入） | ISC AND Apache-2.0 等 | https://github.com/aws/aws-lc-rs |
 | serde / serde_json | 序列化 | MIT OR Apache-2.0 | https://github.com/serde-rs/serde |
 | serde_yaml_ng | YAML 解析 | MIT | https://github.com/acatton/serde-yaml-ng |
 | schemars | 生成配置 JSON Schema | MIT | https://github.com/GREsau/schemars |
@@ -21,7 +23,6 @@ testv 本身以 MIT 许可证发布（见 [LICENSE](LICENSE)）。本文件列�
 | ipstack | TUN 用户态 TCP/IP 协议栈 | Apache-2.0 | https://github.com/narrowlink/ipstack |
 | hickory-proto | DNS 报文解析与构造 | MIT OR Apache-2.0 | https://github.com/hickory-dns/hickory-dns |
 | rustls / tokio-rustls | DoT / DoH / 延迟测试的 TLS | Apache-2.0 OR ISC OR MIT | https://github.com/rustls/rustls |
-| ring | rustls 的加密后端 | Apache-2.0 AND ISC | https://github.com/briansmith/ring |
 | webpki-roots | 内置的 CA 根证书列表 | CDLA-Permissive-2.0 | https://github.com/rustls/webpki-roots |
 | hyper / hyper-util / http-body-util | DoH（HTTP/2 客户端）与控制 API（HTTP 服务端） | MIT | https://github.com/hyperium/hyper |
 | tokio-tungstenite / tungstenite | 控制 API 的 WebSocket | MIT / MIT OR Apache-2.0 | https://github.com/snapview/tokio-tungstenite |
@@ -37,7 +38,7 @@ testv 本身以 MIT 许可证发布（见 [LICENSE](LICENSE)）。本文件列�
 
 | 项目 | 参考了什么 | 许可证 | 地址 |
 |---|---|---|---|
-| SIP022 (Shadowsocks 2022) | AEAD-2022 协议规范 | — | https://github.com/Shadowsocks-NET/shadowsocks-specs |
+| SIP022 (Shadowsocks 2022) | AEAD-2022 协议规范（TCP、UDP、多用户身份头），自研实现依据 | — | https://github.com/Shadowsocks-NET/shadowsocks-specs |
 | Shadowsocks AEAD 规范 | AEAD 协议规范 | — | https://shadowsocks.org/doc/aead.html |
 | sing-box | 整体架构（inbound / outbound / endpoint）、TUN 栈模式、规则集设计；**也用作互通测试的服务端** | GPL-3.0-or-later | https://github.com/SagerNet/sing-box |
 | mihomo (Clash.Meta) | Clash 配置格式、规则语法、Clash 控制 API | GPL-3.0 | https://github.com/MetaCubeX/mihomo |

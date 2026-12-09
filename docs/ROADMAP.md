@@ -33,21 +33,22 @@
 - [x] GEOIP（MaxMind mmdb，内置 LAN）、RULE-SET（Surge list / Clash classical / domain / ipcidr，含 YAML payload），远程下载 + 缓存 + 定时刷新
 - [ ] PROCESS-NAME、二进制规则集（.srs / .mrs）导入
 - [x] TLS SNI / HTTP Host 嗅探（TUN 模式下直接连 IP 的流量也能按域名分流）
-- [ ] 自研 SS AEAD / 2022 流实现（替换 shadowsocks crate：其首包截断问题和双向高负载下的偶发卡死，见 ARCHITECTURE 已知问题）
+- [x] 自研 SS AEAD / 2022 实现（TCP + UDP + 多用户身份头），替换 shadowsocks crate
 - [ ] 不断开连接的配置热重载
 - [ ] TUN 系统栈模式（性能）、ICMP 转发
 - [ ] DNS 经代理查询（detour）、DoQ
 
 ## P2 协议
 
-- [ ] Hysteria2（quinn、Brutal 拥塞控制、Salamander 混淆、端口跳跃）
-- [ ] AnyTLS
-- [ ] VLESS + TLS，然后是 REALITY + Vision（先用 Go/uTLS 桥接，再换成 Rust）
+- [ ] Mieru（按协议文档自研；官方实现为 GPL，不参考其代码）
+- [ ] TLS 类协议一起做（共用 TLS / 指纹层）：
+  - [ ] AnyTLS
+  - [ ] VLESS + TLS，然后是 REALITY + Vision
+  - [ ] Hysteria2（quinn、Brutal 拥塞控制、Salamander 混淆、端口跳跃）
 
 ## P3 生态
 
 - [ ] Tailscale 端点（libtailscale，支持 MagicDNS、exit node 作为节点、Headscale）
-- [ ] Mieru
 - [ ] 配置导入导出：Surge / Clash / sing-box，基于能力矩阵，不支持的项给出警告
 - [ ] 订阅：拉取、过滤、重命名、合并
 

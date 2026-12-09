@@ -81,8 +81,14 @@ pub struct SsStream<S> {
     peer_salt: Vec<u8>,
     rbuf: Vec<u8>,
     rpos: usize,
+    /// Plaintext not yet handed out: the 2022 request's initial payload ...
     plain: Vec<u8>,
     ppos: usize,
+    /// ... or a decrypted data chunk, served straight from `rbuf`
+    /// (`rbuf[pr_start..pr_end]`, no copy). `rbuf` is only compacted when
+    /// this range is empty.
+    pr_start: usize,
+    pr_end: usize,
     /// Server: target parsed from the request.
     request_target: Option<Address>,
     /// Legacy server: the first data chunk starts with the address.
@@ -133,6 +139,8 @@ impl<S> SsStream<S> {
             rpos: 0,
             plain: Vec::new(),
             ppos: 0,
+            pr_start: 0,
+            pr_end: 0,
             request_target: None,
             legacy_addr_pending: legacy_server,
         }
@@ -231,6 +239,7 @@ impl<S> SsStream<S> {
     }
 
     fn compact_rbuf(&mut self) {
+        debug_assert!(self.pr_start >= self.pr_end, "plaintext still referenced in rbuf");
         if self.rpos > 0 && (self.rpos == self.rbuf.len() || self.rpos > READ_CHUNK) {
             self.rbuf.drain(..self.rpos);
             self.rpos = 0;
@@ -384,6 +393,12 @@ impl<S: AsyncRead + AsyncWrite + Unpin> SsStream<S> {
                 self.ppos += n;
                 return Poll::Ready(Ok(()));
             }
+            if self.pr_start < self.pr_end {
+                let n = (self.pr_end - self.pr_start).min(out.remaining());
+                out.put_slice(&self.rbuf[self.pr_start..self.pr_start + n]);
+                self.pr_start += n;
+                return Poll::Ready(Ok(()));
+            }
             let tag = TAG_LEN;
             let salt_len = self.salt_len();
             match self.rstate {
@@ -480,9 +495,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin> SsStream<S> {
                         skip = used;
                         self.legacy_addr_pending = false;
                     }
-                    self.plain.clear();
-                    self.plain.extend_from_slice(&self.rbuf[start + skip..start + n]);
-                    self.ppos = 0;
+                    self.pr_start = start + skip;
+                    self.pr_end = start + n;
                     self.rstate = RState::Length;
                     if out.remaining() == 0 && self.request_target.is_some() {
                         return Poll::Ready(Ok(()));
