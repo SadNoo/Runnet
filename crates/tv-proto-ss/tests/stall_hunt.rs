@@ -161,3 +161,29 @@ async fn e_plain_relay() {
         echo(s, "E plain", 8192).await;
     }
 }
+
+async fn bare_with(method: &str, password: &str, label: &str) {
+    let e = echo_server().await;
+    for _ in 0..3 {
+        let server = ss_server(method, password).await;
+        let cfg = ServerConfig::new(server, password, method.parse().unwrap()).unwrap();
+        let ctx = SsContext::new_shared(ServerType::Local);
+        let tcp = TcpStream::connect(server).await.unwrap();
+        let s = ProxyClientStream::from_stream(ctx, tcp, &cfg, SsAddress::SocketAddress(e));
+        echo(s, &format!("{label} {method}"), 8192).await;
+    }
+}
+
+/// F: same crate, legacy AEAD cipher.
+#[tokio::test]
+#[ignore]
+async fn f_bare_aead() {
+    bare_with("aes-128-gcm", "legacy-password", "F").await;
+}
+
+/// G: same crate and stream framing, no encryption.
+#[tokio::test]
+#[ignore]
+async fn g_bare_none() {
+    bare_with("none", "", "G").await;
+}
