@@ -27,6 +27,7 @@ testv 本身以 MIT 许可证发布（见 [LICENSE](LICENSE)）。本文件列�
 | tokio-tungstenite / tungstenite | 控制 API 的 WebSocket | MIT / MIT OR Apache-2.0 | https://github.com/snapview/tokio-tungstenite |
 | socket2 / libc | 出站 socket 绑定网卡、TUN 设备 | MIT OR Apache-2.0 | https://github.com/rust-lang/socket2 |
 | futures-util | 异步工具 | MIT OR Apache-2.0 | https://github.com/rust-lang/futures-rs |
+| maxminddb | 读取 GeoIP 数据库（.mmdb） | ISC | https://github.com/oschwald/maxminddb-rust |
 | tracing / tracing-subscriber | 日志 | MIT | https://github.com/tokio-rs/tracing |
 | anyhow / thiserror / async-trait | 错误处理、异步 trait | MIT OR Apache-2.0 | https://github.com/dtolnay |
 
@@ -46,6 +47,15 @@ testv 本身以 MIT 许可证发布（见 [LICENSE](LICENSE)）。本文件列�
 | WireGuard (wireguard-apple) | 在 Network Extension 进程里查找 utun 文件描述符的方法（`getsockopt(UTUN_OPT_IFNAME)` 遍历 fd） | MIT | https://github.com/WireGuard/wireguard-apple |
 | metacubexd / zashboard | 控制 API 兼容的目标面板；菜单里「Open Dashboard」打开 metacubexd 网页版（只链接，不打包代码） | 见各自仓库 | https://github.com/MetaCubeX/metacubexd |
 | RFC 8484 / RFC 7858 / RFC 8305 | DoH、DoT、Happy Eyeballs 规范 | — | https://www.rfc-editor.org |
+| MaxMind DB 格式规范 | 测试里手写最小 .mmdb 文件所依据的格式 | — | https://maxmind.github.io/MaxMind-DB/ |
+| Clash / Surge 规则集格式 | RULE-SET 的 classical / domain / ipcidr 格式兼容 | — | 见 mihomo 与 Surge 文档 |
+
+## 4. 运行时下载的数据（不随程序分发）
+
+| 数据 | 默认来源 | 说明 |
+|---|---|---|
+| GeoIP 国家数据库 | Loyalsoldier/geoip 的 `Country.mmdb` | 只有配置里用到 `GEOIP,<国家>` 规则时才会下载。数据许可以其仓库为准（基于 MaxMind GeoLite2 等数据），可以用 `geoip.url` / `geoip.path` 换成其他来源 |
+| 规则集 | 用户在 `rule-sets` 里自己填写的地址 | 本项目不内置任何规则集 |
 
 ## 3. 规划中、接入时需要补充声明的项目
 

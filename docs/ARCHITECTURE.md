@@ -103,6 +103,8 @@ Tailscale、REALITY（uTLS）和 Mieru 先用 Go 实现：
 
 - **shadowsocks crate 首包截断**：`ProxyClientStream` 把头部和第一段数据打包成一个 AEAD chunk。超过 chunk 上限的部分会被截断，但仍然报告“已全部写入”。`tv-proto-ss` 的包装层把首次写入限制在 8KB 以内，并用状态机保证 Pending 后重试时传入的缓冲区不变。
 - **服务端先说话的协议**：SS 头部只随第一次写入发出。客户端 100ms 内没有发数据，就单独发出头部。
+- **shadowsocks crate 双向高负载偶发卡死**（未修复，crate 内部问题）：在 4 个测试进程同时运行的高负载下，同时双向传输 1MB 时约 1%～2% 的连接最后几 KB 数据停在进程内存里、再无唤醒。已用对照实验排除本项目代码：直接用 crate 的 `ProxyClientStream` 概率相同；单向传输、`none`（不加密）、普通 TCP 中转均为 0。SS-2022 比旧版 AEAD 更常见。复现与对照测试见 `crates/tv-proto-ss/tests/stall_hunt.rs`（默认忽略，`-- --ignored` 运行）。计划：自研 SS 流实现替换。
+- `tv-proto-ss` 包装层曾有一个 bug：补发请求头的空写在 flush Pending 后会被重复执行，导致多发一个空加密块；已修复（`HeaderFlush` 状态）。
 - HTTP 明文代理：同一个 keep-alive 连接上的后续请求会原样转发到第一个目标。
 - TUN 模式下目标是真实 IP（应用绕过了 DNS，直接连 IP）时，只有 IP 规则能匹配。TLS SNI / HTTP Host 嗅探在计划中。
 - ICMP（ping）还不转发。

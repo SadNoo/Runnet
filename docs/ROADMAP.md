@@ -29,9 +29,11 @@
 
 ## P1.5 体验补全
 
-- [ ] url-test / fallback 组，定时延迟测试
-- [ ] GEOIP、PROCESS-NAME、RULE-SET（Surge list / Clash text / .srs / .mrs 导入）
-- [ ] TLS SNI / HTTP Host 嗅探（TUN 模式下直接连 IP 的流量也能按域名分流）
+- [x] url-test / fallback 组，定时延迟测试，连接失败时立刻切换
+- [x] GEOIP（MaxMind mmdb，内置 LAN）、RULE-SET（Surge list / Clash classical / domain / ipcidr，含 YAML payload），远程下载 + 缓存 + 定时刷新
+- [ ] PROCESS-NAME、二进制规则集（.srs / .mrs）导入
+- [x] TLS SNI / HTTP Host 嗅探（TUN 模式下直接连 IP 的流量也能按域名分流）
+- [ ] 自研 SS AEAD / 2022 流实现（替换 shadowsocks crate：其首包截断问题和双向高负载下的偶发卡死，见 ARCHITECTURE 已知问题）
 - [ ] 不断开连接的配置热重载
 - [ ] TUN 系统栈模式（性能）、ICMP 转发
 - [ ] DNS 经代理查询（detour）、DoQ

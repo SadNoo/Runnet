@@ -18,6 +18,7 @@ general:
     listen: 127.0.0.1
     port: 7890
   # interface: en0            # 出站绑定的网卡。TUN 模式下会自动检测，一般不用填
+  # data-dir: ./data          # 下载缓存与相对路径的根目录；默认是配置文件所在目录（App 里是共享容器）
 
 # TUN：接管整机流量。macOS App 由 Network Extension 提供网卡，CLI 自己创建（需要 root）
 tun:
@@ -89,6 +90,19 @@ groups:
   # - { name: Backup, type: fallback, use: [hk-ss, jp-ss], interval: 120 }
   # 测速地址默认 https://www.gstatic.com/generate_204，可用 url: 修改；timeout 单位毫秒（默认 5000）
 
+# 规则集：本地文件或远程下载（经指定出站下载，缓存在数据目录，定时刷新）
+# behavior：classical（Surge/Clash 的一行一条 TYPE,VALUE）、domain（+.example.com）、ipcidr
+rule-sets:
+  # ads: { url: "https://example.com/reject.list", behavior: classical, interval: 86400, via: DIRECT }
+  # cn-ip: { path: cn-ip.txt, behavior: ipcidr }
+
+# GeoIP 数据库（GEOIP,CN 这类规则用）。默认从 Loyalsoldier/geoip 下载 Country.mmdb；
+# GEOIP,LAN（局域网地址）不需要数据库
+geoip:
+  # path: Country.mmdb
+  # url: https://github.com/Loyalsoldier/geoip/releases/latest/download/Country.mmdb
+  via: DIRECT
+
 rules:
   # 从上往下匹配，第一条命中的生效
   - "DOMAIN-KEYWORD,adservice,REJECT"
@@ -96,4 +110,7 @@ rules:
   - "DOMAIN-SUFFIX,cn,DIRECT"
   - "IP-CIDR,192.168.0.0/16,DIRECT,no-resolve"   # no-resolve：域名请求不为这条规则做 DNS 解析
   - "IP-CIDR,10.0.0.0/8,DIRECT,no-resolve"
+  # - "RULE-SET,ads,REJECT"
+  - "GEOIP,LAN,DIRECT,no-resolve"
+  - "GEOIP,CN,DIRECT"                            # 需要 GeoIP 数据库（首次运行后台自动下载）
   - "FINAL,Proxy"                                # 兜底规则，必须放最后（省略时默认 DIRECT）

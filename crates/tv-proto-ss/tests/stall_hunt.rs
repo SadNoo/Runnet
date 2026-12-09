@@ -194,7 +194,12 @@ const SS_P: &str = "KXjU/wu5xCpZ+AHKBRGerw==";
 async fn bare_client(server: SocketAddr, target: SocketAddr) -> ProxyClientStream<TcpStream> {
     let cfg = ServerConfig::new(server, SS_P, SS_M.parse().unwrap()).unwrap();
     let tcp = TcpStream::connect(server).await.unwrap();
-    ProxyClientStream::from_stream(SsContext::new_shared(ServerType::Local), tcp, &cfg, SsAddress::SocketAddress(target))
+    ProxyClientStream::from_stream(
+        SsContext::new_shared(ServerType::Local),
+        tcp,
+        &cfg,
+        SsAddress::SocketAddress(target),
+    )
 }
 
 /// H: download only. Target sends 1 MB right after the request arrives.

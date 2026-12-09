@@ -108,6 +108,7 @@ It lists every crate in Cargo.lock, including ones only used on other platforms 
 | indexmap | 2.14.2 | Apache-2.0 OR MIT | https://github.com/indexmap-rs/indexmap |
 | inout | 0.2.6 | MIT OR Apache-2.0 | https://github.com/RustCrypto/utils |
 | ipnet | 2.12.2 | MIT OR Apache-2.0 | https://github.com/krisprice/ipnet |
+| ipnetwork | 0.21.1 | MIT OR Apache-2.0 | https://github.com/achanda/ipnetwork |
 | ipstack | 1.0.1 | Apache-2.0 | https://github.com/narrowlink/ipstack |
 | is_terminal_polyfill | 1.70.2 | MIT OR Apache-2.0 | https://github.com/polyfill-rs/is_terminal_polyfill |
 | itoa | 1.0.19 | MIT OR Apache-2.0 | https://github.com/dtolnay/itoa |
@@ -124,6 +125,7 @@ It lists every crate in Cargo.lock, including ones only used on other platforms 
 | log | 0.4.35 | MIT OR Apache-2.0 | https://github.com/rust-lang/log |
 | lru_time_cache | 0.11.11 | MIT OR BSD-3-Clause | https://github.com/maidsafe/lru_time_cache |
 | matchers | 0.2.0 | MIT | https://github.com/hawkw/matchers |
+| maxminddb | 0.33.0 | ISC | https://github.com/oschwald/maxminddb-rust |
 | md-5 | 0.11.0 | MIT OR Apache-2.0 | https://github.com/RustCrypto/hashes |
 | memchr | 2.8.3 | Unlicense OR MIT | https://github.com/BurntSushi/memchr |
 | minimal-lexical | 0.2.1 | MIT/Apache-2.0 | https://github.com/Alexhuszagh/minimal-lexical |
