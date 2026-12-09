@@ -73,6 +73,80 @@ pub struct Config {
     /// Recover domains from TLS SNI / HTTP Host for TUN connections to IPs.
     #[serde(default)]
     pub sniff: Sniff,
+    /// Named rule sets used by `RULE-SET,<name>,<target>` rules.
+    #[serde(default)]
+    pub rule_sets: std::collections::BTreeMap<String, RuleSetConfig>,
+    /// GeoIP database for `GEOIP,<country>,<target>` rules.
+    #[serde(default)]
+    pub geoip: GeoIpConfig,
+}
+
+/// How rule set lines are interpreted (Clash `behavior`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum Behavior {
+    /// `TYPE,VALUE[,no-resolve]` per line (Surge lists, Clash classical).
+    #[default]
+    Classical,
+    /// One domain per line: `example.com` exact, `+.example.com` / `.example.com` suffix.
+    Domain,
+    /// One CIDR per line.
+    Ipcidr,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub struct RuleSetConfig {
+    /// Download from this http(s) URL (cached in the data directory) ...
+    #[serde(default)]
+    pub url: Option<String>,
+    /// ... or read a local file (relative to the data directory).
+    #[serde(default)]
+    pub path: Option<String>,
+    #[serde(default)]
+    pub behavior: Behavior,
+    /// Seconds between refreshes of a remote set.
+    #[serde(default = "default_refresh")]
+    pub interval: u64,
+    /// Outbound (node, group or DIRECT) used to download.
+    #[serde(default = "default_via")]
+    pub via: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub struct GeoIpConfig {
+    /// Local MaxMind `.mmdb` file (relative to the data directory) ...
+    #[serde(default)]
+    pub path: Option<String>,
+    /// ... or download it (country database, e.g. GeoLite2-Country or Loyalsoldier Country.mmdb).
+    #[serde(default = "default_geoip_url")]
+    pub url: Option<String>,
+    #[serde(default = "default_refresh_week")]
+    pub interval: u64,
+    #[serde(default = "default_via")]
+    pub via: String,
+}
+
+impl Default for GeoIpConfig {
+    fn default() -> Self {
+        Self { path: None, url: default_geoip_url(), interval: default_refresh_week(), via: default_via() }
+    }
+}
+
+pub const DEFAULT_GEOIP_URL: &str = "https://github.com/Loyalsoldier/geoip/releases/latest/download/Country.mmdb";
+
+fn default_geoip_url() -> Option<String> {
+    Some(DEFAULT_GEOIP_URL.into())
+}
+fn default_refresh() -> u64 {
+    86_400
+}
+fn default_refresh_week() -> u64 {
+    7 * 86_400
+}
+fn default_via() -> String {
+    "DIRECT".into()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -120,6 +194,11 @@ pub struct General {
     /// Mixed HTTP + SOCKS5 inbound on one port.
     #[serde(default)]
     pub mixed: Option<MixedInbound>,
+    /// Where downloaded rule sets / GeoIP databases are cached and relative
+    /// paths are resolved. Default: the config file's directory (CLI) or the
+    /// app's shared container (macOS app).
+    #[serde(default)]
+    pub data_dir: Option<String>,
     /// Bind outgoing sockets to this interface (e.g. `en0`). Required in TUN
     /// mode on platforms where the core's own traffic would loop back into
     /// the TUN; the macOS shell sets it automatically.
@@ -129,7 +208,7 @@ pub struct General {
 
 impl Default for General {
     fn default() -> Self {
-        Self { log_level: default_log_level(), mixed: None, interface: None }
+        Self { log_level: default_log_level(), mixed: None, data_dir: None, interface: None }
     }
 }
 
@@ -346,6 +425,34 @@ impl Config {
         if !matches!(rules.last(), Some(Rule { kind: RuleKind::Final, .. })) {
             rules.push(Rule { kind: RuleKind::Final, target: "DIRECT".into() });
         }
+        for (name, rs) in &self.rule_sets {
+            let reason = match (&rs.url, &rs.path) {
+                (None, None) => Some("needs `url` or `path`"),
+                (Some(_), Some(_)) => Some("use either `url` or `path`, not both"),
+                (Some(u), None) if !(u.starts_with("http://") || u.starts_with("https://")) => {
+                    Some("url must be http(s)://")
+                }
+                _ if !known(&rs.via) => Some("unknown `via` outbound"),
+                _ => None,
+            };
+            if let Some(reason) = reason {
+                return Err(ConfigError::Node { name: format!("rule-sets.{name}"), reason: reason.into() });
+            }
+        }
+        if !known(&self.geoip.via) {
+            return Err(ConfigError::Node { name: "geoip".into(), reason: "unknown `via` outbound".into() });
+        }
+        for (i, r) in rules.iter().enumerate() {
+            if let RuleKind::RuleSet { name, .. } = &r.kind
+                && !self.rule_sets.contains_key(name)
+            {
+                return Err(ConfigError::Rule {
+                    index: i + 1,
+                    text: self.rules.get(i).cloned().unwrap_or_default(),
+                    reason: format!("unknown rule set `{name}` (define it under `rule-sets:`)"),
+                });
+            }
+        }
 
         let (dns_upstreams, dns_rules) = validate_dns(&self.dns)?;
         if let Some(fake) = &self.dns.fake_ip
@@ -398,8 +505,8 @@ fn validate_dns(dns: &Dns) -> Result<(Vec<Upstream>, Vec<Rule>), ConfigError> {
     let mut rules = Vec::new();
     for (i, text) in dns.rules.iter().enumerate() {
         let rule = Rule::parse(text).map_err(|e| err(format!("rule #{} `{text}`: {e}", i + 1)))?;
-        if matches!(rule.kind, RuleKind::IpCidr { .. }) {
-            return Err(err(format!("rule #{} `{text}`: IP rules make no sense for DNS", i + 1)));
+        if matches!(rule.kind, RuleKind::IpCidr { .. } | RuleKind::GeoIp { .. } | RuleKind::RuleSet { .. }) {
+            return Err(err(format!("rule #{} `{text}`: only domain rules are supported for DNS", i + 1)));
         }
         if !names.contains(rule.target.as_str()) {
             return Err(err(format!("rule #{} `{text}`: unknown server `{}`", i + 1, rule.target)));
@@ -523,6 +630,21 @@ rules:
         assert!(matches!(v.config.groups[2], Group::Fallback(_)));
         assert!(Config::from_yaml(&y.replace("interval: 60", "interval: 1")).is_err());
         assert!(Config::from_yaml(&y.replace("interval: 60", "interval: 60, url: ftp://x")).is_err());
+    }
+
+    #[test]
+    fn rule_sets() {
+        let y = SAMPLE.replace(
+            "rules:\n",
+            "rule-sets:\n  ads: { url: \"https://example.com/ads.list\" }\n  cn: { path: cn.txt, behavior: ipcidr, via: Proxy }\nrules:\n  - \"RULE-SET,ads,REJECT\"\n  - \"GEOIP,CN,DIRECT\"\n",
+        );
+        let v = Config::from_yaml(&y).unwrap();
+        assert_eq!(v.config.rule_sets["cn"].behavior, Behavior::Ipcidr);
+        assert_eq!(v.config.rule_sets["ads"].interval, 86_400);
+        assert_eq!(v.config.geoip.url.as_deref(), Some(DEFAULT_GEOIP_URL));
+        assert!(Config::from_yaml(&y.replace("RULE-SET,ads", "RULE-SET,nope")).is_err());
+        assert!(Config::from_yaml(&y.replace("path: cn.txt, ", "")).is_err(), "needs url or path");
+        assert!(Config::from_yaml(&y.replace("via: Proxy", "via: Nope")).is_err());
     }
 
     #[test]

@@ -26,6 +26,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             }
         }, nil)
 
+        // Rule sets / GeoIP downloads are cached next to the config.
+        tv_set_data_dir(AppGroup.container.path)
+
         let yaml: String
         do {
             yaml = try String(contentsOf: AppGroup.configURL, encoding: .utf8)

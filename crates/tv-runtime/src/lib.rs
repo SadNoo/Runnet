@@ -36,6 +36,9 @@ pub struct StartOptions {
     pub tun: Option<tv_core::tun::device::TunDevice>,
     /// Interface for outgoing sockets (overrides `general.interface`).
     pub interface: Option<String>,
+    /// Base directory for caches and relative paths, used when the config
+    /// has no `general.data-dir` (CLI: the config file's directory).
+    pub data_dir: Option<std::path::PathBuf>,
 }
 
 pub struct Running {
@@ -63,6 +66,12 @@ pub async fn start(cfg: &Validated, opts: StartOptions) -> Result<Running> {
     tv_core::net::set_interface(opts.interface.or_else(|| cfg.config.general.interface.clone()));
     let engine = build_engine(cfg)?;
     engine.start_health_checks();
+    let base = opts.data_dir.clone().unwrap_or_else(|| std::path::PathBuf::from("."));
+    let data_dir = match &cfg.config.general.data_dir {
+        Some(d) => base.join(d), // absolute paths replace `base`
+        None => base,
+    };
+    tv_core::providers::start(&engine, cfg, &data_dir);
     let mut tasks = JoinSet::new();
 
     if let Some(mixed) = &cfg.config.general.mixed {

@@ -57,14 +57,15 @@ async fn main() -> Result<()> {
         Cmd::Run { config } => {
             let cfg = load(&config)?;
             init_logging(&cfg.config.general.log_level);
-            run(cfg).await
+            let dir = config.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(std::path::Path::new("."));
+            run(cfg, dir.to_path_buf()).await
         }
     }
 }
 
-async fn run(cfg: Validated) -> Result<()> {
+async fn run(cfg: Validated, config_dir: PathBuf) -> Result<()> {
     #[allow(unused_mut)]
-    let mut opts = tv_runtime::StartOptions::default();
+    let mut opts = tv_runtime::StartOptions { data_dir: Some(config_dir), ..Default::default() };
     #[cfg(unix)]
     if let Some(tun) = &cfg.config.tun {
         if cfg.config.general.interface.is_none() && tun.auto_route {

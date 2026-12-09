@@ -7,13 +7,17 @@ pub mod address;
 pub mod api;
 pub mod dns;
 pub mod engine;
+pub mod fetch;
+pub mod geoip;
 pub mod group;
 pub mod inbound;
 pub mod logs;
 pub mod net;
 pub mod outbound;
 pub mod probe;
+pub mod providers;
 pub mod router;
+pub mod ruleset;
 pub mod sniff;
 pub mod stats;
 #[cfg(unix)]

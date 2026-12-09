@@ -12,6 +12,7 @@ use crate::address::Address;
 use crate::dns::Dns;
 use crate::group::{DelayHistory, Selector, Strategy, TestSettings, TestedGroup};
 use crate::outbound::{BoxStream, Direct, Outbound, Reject};
+use crate::providers::Providers;
 use crate::router::Router;
 use crate::stats::{ConnInfo, CountingStream, CountingUdp, NewConn, Tracker};
 use crate::udp::BoxUdp;
@@ -65,6 +66,7 @@ pub struct Engine {
     mode: RwLock<Mode>,
     tracker: Arc<Tracker>,
     sniff: tv_config::Sniff,
+    providers: Arc<Providers>,
     next_id: AtomicU64,
 }
 
@@ -152,8 +154,10 @@ impl Engine {
             names.push(GLOBAL.into());
         }
 
+        let providers = Arc::new(Providers::new(cfg));
         Ok(Self {
-            router: Router::new(cfg.rules.clone()),
+            router: Router::with_providers(cfg.rules.clone(), Some(providers.clone())),
+            providers,
             outbounds,
             names,
             selectors,
@@ -169,6 +173,10 @@ impl Engine {
 
     pub fn dns(&self) -> &Arc<Dns> {
         &self.dns
+    }
+
+    pub fn providers(&self) -> &Arc<Providers> {
+        &self.providers
     }
 
     pub fn sniff_config(&self) -> &tv_config::Sniff {
@@ -212,7 +220,8 @@ impl Engine {
         *self.mode.write().unwrap() = mode;
     }
 
-    async fn route(&self, target: &Address) -> (Arc<dyn Outbound>, String) {
+    /// Which outbound `target` goes to, and the rule that decided it.
+    pub async fn route(&self, target: &Address) -> (Arc<dyn Outbound>, String) {
         match self.mode() {
             Mode::Direct => (self.outbounds["DIRECT"].clone(), "MODE-DIRECT".into()),
             Mode::Global => (self.outbounds[GLOBAL].clone(), "MODE-GLOBAL".into()),

@@ -402,6 +402,8 @@ fn split_rule(rule: &str) -> (String, String) {
         "DOMAIN-SUFFIX" => "DomainSuffix",
         "DOMAIN-KEYWORD" => "DomainKeyword",
         "IP-CIDR" => "IPCIDR",
+        "GEOIP" => "GeoIP",
+        "RULE-SET" => "RuleSet",
         "FINAL" => "Match",
         other => other,
     };
@@ -414,6 +416,8 @@ fn rule_json_parts(r: &tv_config::Rule) -> (String, String, String) {
         tv_config::RuleKind::DomainSuffix(d) => format!("DOMAIN-SUFFIX,{d}"),
         tv_config::RuleKind::DomainKeyword(d) => format!("DOMAIN-KEYWORD,{d}"),
         tv_config::RuleKind::IpCidr { net, .. } => format!("IP-CIDR,{net}"),
+        tv_config::RuleKind::GeoIp { country, .. } => format!("GEOIP,{country}"),
+        tv_config::RuleKind::RuleSet { name, .. } => format!("RULE-SET,{name}"),
         tv_config::RuleKind::Final => "FINAL".into(),
     };
     let (t, p) = split_rule(&text);

@@ -33,6 +33,7 @@ struct Callback {
 }
 
 static CALLBACK: RwLock<Option<Callback>> = RwLock::new(None);
+static DATA_DIR: RwLock<Option<String>> = RwLock::new(None);
 static MAX_LEVEL: AtomicU8 = AtomicU8::new(2);
 static LOGGING: Once = Once::new();
 
@@ -259,7 +260,8 @@ pub unsafe extern "C" fn tv_start(
 
         let running = runtime.block_on(async {
             #[allow(unused_mut)]
-            let mut opts = tv_runtime::StartOptions { interface: iface, ..Default::default() };
+            let data_dir = DATA_DIR.read().unwrap().clone().map(std::path::PathBuf::from);
+            let mut opts = tv_runtime::StartOptions { interface: iface, data_dir, ..Default::default() };
             if let Some(tun) = &cfg.config.tun {
                 let fd = if tun_fd >= 0 { Some(tun_fd) } else { find_utun() };
                 let fd = fd.ok_or_else(|| anyhow::anyhow!("tun enabled but no utun file descriptor found"))?;
@@ -327,6 +329,16 @@ pub unsafe extern "C" fn tv_stop(inst: *mut TvInstance) {
 pub unsafe extern "C" fn tv_set_interface(name: *const c_char) {
     let name = unsafe { str_arg(name) }.filter(|s| !s.is_empty()).map(str::to_string);
     tv_core::net::set_interface(name);
+}
+
+/// Directory for downloaded rule sets / GeoIP data and relative paths in the
+/// config (the app passes its App Group container). Call before `tv_start`.
+///
+/// # Safety
+/// `path` NUL-terminated or NULL.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tv_set_data_dir(path: *const c_char) {
+    *DATA_DIR.write().unwrap() = unsafe { str_arg(path) }.map(str::to_string);
 }
 
 /// Version string, e.g. "0.1.0". Free with `tv_string_free`.

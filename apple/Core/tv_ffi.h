@@ -46,6 +46,9 @@ TvInstance *tv_start(const char *config_yaml, int tun_fd, const char *interface,
 /* Stop the core and free the handle. NULL is ignored. */
 void tv_stop(TvInstance *instance);
 
+/* Directory for downloaded rule sets / GeoIP data and relative config paths. Call before tv_start. */
+void tv_set_data_dir(const char *path);
+
 /* Interface for new outgoing sockets; call on network changes. NULL or "" clears it. */
 void tv_set_interface(const char *name);
 

@@ -98,14 +98,30 @@ async fn echo_all_methods() {
 
         let payload: Vec<u8> = (0..1_000_000u32).map(|i| (i * 31 % 251) as u8).collect();
         let (mut r, mut w) = tokio::io::split(&mut s);
+        let sent = std::sync::atomic::AtomicUsize::new(0);
         let send = async {
-            w.write_all(&payload).await.unwrap();
+            for chunk in payload.chunks(65536) {
+                w.write_all(chunk).await.unwrap();
+                sent.fetch_add(chunk.len(), std::sync::atomic::Ordering::Relaxed);
+            }
             w.flush().await.unwrap();
         };
         let mut got = vec![0u8; payload.len()];
-        let recv = r.read_exact(&mut got);
-        let (_, res) = tokio::join!(send, recv);
-        res.unwrap();
+        let mut n = 0;
+        let recv = async {
+            while n < got.len() {
+                let k = r.read(&mut got[n..]).await.unwrap();
+                assert!(k > 0, "{method}: eof after {n} bytes");
+                n += k;
+            }
+        };
+        let r = timeout(Duration::from_secs(20), async { tokio::join!(send, recv) }).await;
+        assert!(
+            r.is_ok(),
+            "{method}: stalled, sent {} received {n} of {}",
+            sent.load(std::sync::atomic::Ordering::Relaxed),
+            payload.len()
+        );
         assert!(got == payload, "{method}: payload mismatch");
     }
 }

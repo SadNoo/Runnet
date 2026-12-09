@@ -1,10 +1,12 @@
 //! Ordered, first-match-wins rule evaluation.
 
 use std::net::IpAddr;
+use std::sync::Arc;
 
 use tv_config::{Rule, RuleKind};
 
 use crate::address::Address;
+use crate::providers::Providers;
 
 /// Result of matching: which rule fired and where the traffic goes.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -16,6 +18,7 @@ pub struct RouteDecision<'a> {
 
 pub struct Router {
     rules: Vec<Rule>,
+    providers: Option<Arc<Providers>>,
 }
 
 /// Resolves a domain to IPs when an IP rule needs it.
@@ -32,31 +35,33 @@ impl Resolve for NoResolve {
     }
 }
 
-/// System resolver (getaddrinfo via tokio).
-pub struct SystemResolver;
-
-impl Resolve for SystemResolver {
-    async fn resolve(&self, host: &str, port: u16) -> Vec<IpAddr> {
-        match tokio::net::lookup_host((host, port)).await {
-            Ok(addrs) => addrs.map(|a| a.ip()).collect(),
-            Err(e) => {
-                tracing::debug!("resolve {host} for rule matching failed: {e}");
-                Vec::new()
-            }
-        }
-    }
-}
-
 impl Router {
     /// `rules` must come from a validated config, so the last one is FINAL.
     pub fn new(rules: Vec<Rule>) -> Self {
+        Self::with_providers(rules, None)
+    }
+
+    /// Router whose RULE-SET / GEOIP rules read from `providers`.
+    pub fn with_providers(rules: Vec<Rule>, providers: Option<Arc<Providers>>) -> Self {
         debug_assert!(matches!(rules.last(), Some(Rule { kind: RuleKind::Final, .. })));
-        Self { rules }
+        Self { rules, providers }
     }
 
     pub async fn route<R: Resolve>(&self, target: &Address, resolver: &R) -> RouteDecision<'_> {
         // Resolved lazily, at most once, and only if an IP rule is reached.
         let mut resolved: Option<Vec<IpAddr>> = None;
+        let mut ips = async |no_resolve: bool| -> Vec<IpAddr> {
+            match target {
+                Address::Ip(a) => vec![a.ip()],
+                Address::Domain(_, _) if no_resolve => Vec::new(),
+                Address::Domain(h, p) => {
+                    if resolved.is_none() {
+                        resolved = Some(resolver.resolve(h, *p).await);
+                    }
+                    resolved.clone().unwrap_or_default()
+                }
+            }
+        };
 
         for rule in &self.rules {
             let hit = match (&rule.kind, target) {
@@ -64,12 +69,27 @@ impl Router {
                 (RuleKind::Domain(d), Address::Domain(h, _)) => h == d,
                 (RuleKind::DomainSuffix(s), Address::Domain(h, _)) => suffix_match(h, s),
                 (RuleKind::DomainKeyword(k), Address::Domain(h, _)) => h.contains(k.as_str()),
-                (RuleKind::IpCidr { net, .. }, Address::Ip(a)) => net.contains(&a.ip()),
-                (RuleKind::IpCidr { net, no_resolve: false }, Address::Domain(h, p)) => {
-                    if resolved.is_none() {
-                        resolved = Some(resolver.resolve(h, *p).await);
+                (RuleKind::IpCidr { net, no_resolve }, _) => ips(*no_resolve).await.iter().any(|ip| net.contains(ip)),
+                (RuleKind::GeoIp { country, no_resolve }, _) => {
+                    let candidates = ips(*no_resolve).await;
+                    if country == "LAN" {
+                        candidates.iter().any(|ip| crate::geoip::is_lan(*ip))
+                    } else {
+                        match self.providers.as_ref().and_then(|p| p.geoip()) {
+                            Some(db) => candidates.iter().any(|ip| db.country(*ip).as_deref() == Some(country)),
+                            None => false,
+                        }
                     }
-                    resolved.as_ref().unwrap().iter().any(|ip| net.contains(ip))
+                }
+                (RuleKind::RuleSet { name, no_resolve }, _) => {
+                    match self.providers.as_ref().and_then(|p| p.set(name)) {
+                        Some(set) => {
+                            let by_domain = target.host().is_some_and(|h| set.matches_domain(h));
+                            by_domain
+                                || (set.has_ip_rules() && ips(*no_resolve).await.iter().any(|ip| set.matches_ip(*ip)))
+                        }
+                        None => false,
+                    }
                 }
                 _ => false,
             };
@@ -94,6 +114,8 @@ fn describe(kind: &RuleKind) -> String {
         RuleKind::DomainSuffix(s) => format!("DOMAIN-SUFFIX,{s}"),
         RuleKind::DomainKeyword(k) => format!("DOMAIN-KEYWORD,{k}"),
         RuleKind::IpCidr { net, .. } => format!("IP-CIDR,{net}"),
+        RuleKind::GeoIp { country, .. } => format!("GEOIP,{country}"),
+        RuleKind::RuleSet { name, .. } => format!("RULE-SET,{name}"),
         RuleKind::Final => "FINAL".into(),
     }
 }
