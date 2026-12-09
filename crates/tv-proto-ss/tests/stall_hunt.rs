@@ -59,14 +59,17 @@ async fn echo_server() -> SocketAddr {
     addr
 }
 
-async fn echo<S: AsyncRead + AsyncWrite + Unpin>(s: S, label: &str) {
+/// `first_cap`: limit of the first write (the bare client stream needs it,
+/// see FIRST_WRITE_CAP in the crate); later writes are unlimited.
+async fn echo<S: AsyncRead + AsyncWrite + Unpin>(s: S, label: &str, first_cap: usize) {
     let payload: Vec<u8> = (0..1_000_000u32).map(|i| (i * 31 % 251) as u8).collect();
     let (mut r, mut w) = tokio::io::split(s);
     let sent = AtomicUsize::new(0);
     let send = async {
         let mut off = 0;
         while off < payload.len() {
-            off += w.write(&payload[off..]).await.unwrap();
+            let end = if off == 0 { first_cap.min(payload.len()) } else { payload.len() };
+            off += w.write(&payload[off..end]).await.unwrap();
             sent.store(off, Ordering::Relaxed);
         }
         w.flush().await.unwrap();
@@ -102,7 +105,7 @@ async fn a_wrapper() {
         };
         let ob = SsOutbound::new(&node, dns.clone()).unwrap();
         let s = ob.connect_tcp(&Address::Ip(e)).await.unwrap();
-        echo(s, &format!("A {method}")).await;
+        echo(s, &format!("A {method}"), usize::MAX).await;
     }
 }
 
@@ -116,7 +119,7 @@ async fn b_bare() {
         let ctx = SsContext::new_shared(ServerType::Local);
         let tcp = TcpStream::connect(server).await.unwrap();
         let s = ProxyClientStream::from_stream(ctx, tcp, &cfg, SsAddress::SocketAddress(e));
-        echo(s, &format!("B {method}")).await;
+        echo(s, &format!("B {method}"), 8192).await;
     }
     let _ = Arc::new(());
 }
@@ -132,6 +135,6 @@ async fn c_bare_our_socket() {
         let ctx = SsContext::new_shared(ServerType::Local);
         let tcp = tv_core::net::tcp_connect(server).await.unwrap();
         let s = ProxyClientStream::from_stream(ctx, tcp, &cfg, SsAddress::SocketAddress(e));
-        echo(s, &format!("C {method}")).await;
+        echo(s, &format!("C {method}"), 8192).await;
     }
 }
