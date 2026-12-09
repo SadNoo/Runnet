@@ -4,13 +4,23 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+aes = "0.9.4"
 async-trait = "0.1.92"
-shadowsocks = { version = "1.25.0", default-features = false, features = ["aead-cipher", "aead-cipher-2022"] }
+base64 = "0.23.1"
+blake3 = "1.8.9"
+bytes = "1.12.2"
+chacha20poly1305 = "0.11.0"
+hkdf = "0.13.0"
+md5 = { package = "md-5", version = "0.11.0" }
+rand = "0.10.5"
+ring = "0.17.14"
+sha1 = "0.11.0"
 tokio = { version = "1.54.1", features = ["full"] }
 tracing = "0.1.44"
 tv-config = { version = "0.1.0", path = "../tv-config" }
 tv-core = { version = "0.1.0", path = "../tv-core" }
 
 [dev-dependencies]
+shadowsocks = { version = "1.25.0", default-features = false, features = ["aead-cipher", "aead-cipher-2022"] }
 tokio = { version = "1.54.1", features = ["full"] }
 tv-config = { path = "../tv-config" }

@@ -256,7 +256,7 @@ async fn ss_udp_server(method: &str, password: &str) -> SocketAddr {
         loop {
             let (n, peer, target, _, ctrl) = sock.recv_from_with_ctrl(&mut buf).await.unwrap();
             if strict {
-                let ctrl = ctrl.expect("2022 packets carry control data");
+                let ctrl = ctrl.clone().expect("2022 packets carry control data");
                 assert_ne!(ctrl.client_session_id, 0, "client session id must be random, not 0");
                 let last = last_packet.entry(ctrl.client_session_id).or_insert(0);
                 if ctrl.packet_id <= *last && *last != 0 {
@@ -266,13 +266,16 @@ async fn ss_udp_server(method: &str, password: &str) -> SocketAddr {
             }
             let data = buf[..n].to_vec();
             let sock = sock.clone();
+            // Reply within the client's session (SS-2022 clients reject
+            // replies that carry another client session id).
+            let reply_ctrl = ctrl.unwrap_or_default();
             tokio::spawn(async move {
                 let up = UdpSocket::bind("127.0.0.1:0").await.unwrap();
                 up.connect(target.to_string()).await.unwrap();
                 up.send(&data).await.unwrap();
                 let mut b = vec![0u8; 65535];
                 if let Ok(Ok(n)) = timeout(Duration::from_secs(2), up.recv(&mut b)).await {
-                    sock.send_to(peer, &target, &b[..n]).await.unwrap();
+                    sock.send_to_with_ctrl(peer, &target, &reply_ctrl, &b[..n]).await.unwrap();
                 }
             });
         }
@@ -304,8 +307,10 @@ async fn udp_all_methods() {
             let payload: Vec<u8> = (0..size).map(|i| (i % 251) as u8).collect();
             session.send_to(&payload, &Address::Ip(echo)).await.unwrap();
             let mut buf = vec![0u8; 65535];
-            let (n, from) =
-                timeout(Duration::from_secs(3), session.recv_from(&mut buf)).await.expect("udp reply").unwrap();
+            let (n, from) = timeout(Duration::from_secs(3), session.recv_from(&mut buf))
+                .await
+                .unwrap_or_else(|_| panic!("udp reply timeout: {method}"))
+                .unwrap();
             assert_eq!(&buf[..n], &payload[..], "{method} size {size}");
             assert_eq!(from, Address::Ip(echo), "{method}: reply source");
         }

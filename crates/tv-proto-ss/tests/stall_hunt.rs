@@ -287,3 +287,34 @@ async fn i_upload() {
         assert!(r.is_ok(), "I upload: STALLED target received {}", total.load(Ordering::Relaxed));
     }
 }
+
+/// J: our client stream against our own server stream (no shadowsocks crate).
+#[tokio::test]
+#[ignore]
+async fn j_ours_both() {
+    use tv_proto_ss::crypto::{Keys, Method};
+    use tv_proto_ss::tcp::SsStream;
+    let e = echo_server().await;
+    for (method, password) in CASES {
+        let keys = Arc::new(Keys::new(Method::parse(method).unwrap(), password).unwrap());
+        let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let server = l.local_addr().unwrap();
+        let sk = keys.clone();
+        tokio::spawn(async move {
+            loop {
+                let (s, _) = l.accept().await.unwrap();
+                let sk = sk.clone();
+                tokio::spawn(async move {
+                    let mut ss = SsStream::server(s, sk);
+                    let target = ss.handshake().await.unwrap();
+                    let Address::Ip(t) = target else { panic!() };
+                    let mut up = TcpStream::connect(t).await.unwrap();
+                    let _ = copy_bidirectional(&mut ss, &mut up).await;
+                });
+            }
+        });
+        let tcp = TcpStream::connect(server).await.unwrap();
+        let s = SsStream::client(tcp, keys, Address::Ip(e));
+        echo(s, &format!("J {method}"), usize::MAX).await;
+    }
+}
