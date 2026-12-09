@@ -187,3 +187,98 @@ async fn f_bare_aead() {
 async fn g_bare_none() {
     bare_with("none", "", "G").await;
 }
+
+const SS_M: &str = "2022-blake3-aes-128-gcm";
+const SS_P: &str = "KXjU/wu5xCpZ+AHKBRGerw==";
+
+async fn bare_client(server: SocketAddr, target: SocketAddr) -> ProxyClientStream<TcpStream> {
+    let cfg = ServerConfig::new(server, SS_P, SS_M.parse().unwrap()).unwrap();
+    let tcp = TcpStream::connect(server).await.unwrap();
+    ProxyClientStream::from_stream(SsContext::new_shared(ServerType::Local), tcp, &cfg, SsAddress::SocketAddress(target))
+}
+
+/// H: download only. Target sends 1 MB right after the request arrives.
+/// Exercises the server's encrypting writer and the client's decrypting reader.
+#[tokio::test]
+#[ignore]
+async fn h_download() {
+    let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let target = l.local_addr().unwrap();
+    tokio::spawn(async move {
+        loop {
+            let (mut s, _) = l.accept().await.unwrap();
+            tokio::spawn(async move {
+                let mut b = [0u8; 4];
+                s.read_exact(&mut b).await.unwrap();
+                let data: Vec<u8> = (0..1_000_000u32).map(|i| (i % 253) as u8).collect();
+                s.write_all(&data).await.unwrap();
+                tokio::time::sleep(Duration::from_secs(30)).await;
+            });
+        }
+    });
+    for _ in 0..3 {
+        let server = ss_server(SS_M, SS_P).await;
+        let mut c = bare_client(server, target).await;
+        c.write_all(b"ping").await.unwrap();
+        let mut got = vec![0u8; 1_000_000];
+        let mut n = 0;
+        let r = timeout(Duration::from_secs(10), async {
+            while n < got.len() {
+                let k = c.read(&mut got[n..]).await.unwrap();
+                assert!(k > 0);
+                n += k;
+            }
+        })
+        .await;
+        assert!(r.is_ok(), "H download: STALLED received {n}");
+    }
+}
+
+/// I: upload only. Client sends 1 MB; target replies with the byte count.
+/// Exercises the client's encrypting writer and the server's decrypting reader.
+#[tokio::test]
+#[ignore]
+async fn i_upload() {
+    let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let target = l.local_addr().unwrap();
+    let total = Arc::new(AtomicUsize::new(0));
+    let t2 = total.clone();
+    tokio::spawn(async move {
+        loop {
+            let (mut s, _) = l.accept().await.unwrap();
+            let t2 = t2.clone();
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 65536];
+                let mut n = 0usize;
+                while n < 1_000_000 {
+                    let k = s.read(&mut buf).await.unwrap();
+                    if k == 0 {
+                        return;
+                    }
+                    n += k;
+                    t2.store(n, Ordering::Relaxed);
+                }
+                s.write_all(&(n as u64).to_be_bytes()).await.unwrap();
+                tokio::time::sleep(Duration::from_secs(30)).await;
+            });
+        }
+    });
+    let data: Vec<u8> = (0..1_000_000u32).map(|i| (i % 253) as u8).collect();
+    for _ in 0..3 {
+        let server = ss_server(SS_M, SS_P).await;
+        let mut c = bare_client(server, target).await;
+        let r = timeout(Duration::from_secs(10), async {
+            let mut off = 0;
+            while off < data.len() {
+                let end = if off == 0 { 8192 } else { data.len() };
+                off += c.write(&data[off..end]).await.unwrap();
+            }
+            c.flush().await.unwrap();
+            let mut b = [0u8; 8];
+            c.read_exact(&mut b).await.unwrap();
+            assert_eq!(u64::from_be_bytes(b), 1_000_000);
+        })
+        .await;
+        assert!(r.is_ok(), "I upload: STALLED target received {}", total.load(Ordering::Relaxed));
+    }
+}
