@@ -25,6 +25,8 @@ testv 本身以 MIT 许可证发布（见 [LICENSE](LICENSE)）。本文件列�
 | hickory-proto | DNS 报文解析与构造 | MIT OR Apache-2.0 | https://github.com/hickory-dns/hickory-dns |
 | quinn / quinn-proto | Hysteria2 的 QUIC 实现（含 BBR 拥塞控制接口） | MIT OR Apache-2.0 | https://github.com/quinn-rs/quinn |
 | h3 / h3-quinn / http | Hysteria2 认证用的 HTTP/3 请求 | MIT | https://github.com/hyperium/h3 |
+| x25519-dalek | REALITY 的 X25519 密钥交换 | BSD-3-Clause | https://github.com/dalek-cryptography/curve25519-dalek |
+| ml-kem | REALITY 握手中 X25519MLKEM768 的 ML-KEM-768 部分 | Apache-2.0 OR MIT | https://github.com/RustCrypto/KEMs |
 | blake2 / md-5 | Hysteria2 Salamander 混淆（BLAKE2b-256）、AnyTLS padding scheme 的 MD5 | MIT OR Apache-2.0 | https://github.com/RustCrypto/hashes |
 | rustls / tokio-rustls | VLESS / AnyTLS / Hysteria2 的 TLS，DoT / DoH / 延迟测试的 TLS | Apache-2.0 OR ISC OR MIT | https://github.com/rustls/rustls |
 | webpki-roots | 内置的 CA 根证书列表 | CDLA-Permissive-2.0 | https://github.com/rustls/webpki-roots |
@@ -48,7 +50,8 @@ testv 本身以 MIT 许可证发布（见 [LICENSE](LICENSE)）。本文件列�
 | mihomo (Clash.Meta) | Clash 配置格式、规则语法、Clash 控制 API | GPL-3.0 | https://github.com/MetaCubeX/mihomo |
 | Clash (原版) | 配置格式、策略组概念 | GPL-3.0 | https://github.com/Dreamacro/clash（已归档） |
 | Surge | 规则行语法（`TYPE,VALUE,POLICY`）、功能设计参考；仅做配置格式兼容 | 闭源商业软件 | https://nssurge.com |
-| Xray-core | VLESS 请求格式、UUID 映射（非标准 id 用 UUIDv5）行为参考，只看了文档和配置代码；**也用作 VLESS 互通测试的服务端**（单独编译运行，不分发）；REALITY / Vision 规划中 | MPL-2.0 | https://github.com/XTLS/Xray-core |
+| Xray-core | VLESS 请求格式、UUID 映射（非标准 id 用 UUIDv5）行为参考；**REALITY 客户端**：参考了 `transport/internet/reality/reality.go` 中会话 ID 的构造、认证密钥推导（X25519 + HKDF-SHA256 + AES-GCM）和临时证书的 HMAC-SHA512 校验方式，代码为自行编写（底层 TLS 1.3 客户端也是自写）；**也用作 VLESS / REALITY 互通测试的服务端**（单独下载或编译运行，不分发）；Vision 规划中 | MPL-2.0 | https://github.com/XTLS/Xray-core |
+| RFC 8446 / RFC 8448 / FIPS 203 | TLS 1.3（REALITY 用的自写客户端）、其测试向量、ML-KEM 规范 | — | https://www.rfc-editor.org |
 | anytls-go (anytls/anytls-go) | **AnyTLS 协议**：只依据其公开协议文档 `docs/protocol.md`（认证包、帧格式、padding scheme、会话复用、v2 命令）。该仓库没有许可证文件，因此**没有阅读或使用其源代码** | 未声明 | https://github.com/anytls/anytls-go |
 | sing-box UDP-over-TCP v2 | AnyTLS 的 UDP 转发格式（`sp.v2.udp-over-tcp.arpa` + 长度前缀包），依据公开的协议说明实现；sing-box 的 anytls / vless 服务端用作互通测试对端 | GPL-3.0-or-later | https://sing-box.sagernet.org |
 | mieru (enfein/mieru) | **Mieru 协议**：依据其公开协议文档 `docs/protocol.md`，并用其官方客户端/服务端做黑盒观察（抓取线上字节、用文档中的密钥算法解密，观察会话建立、SOCKS5 请求/应答、关闭流程、UDP 封装）。**没有阅读或使用其源代码**。官方服务端 mita 只作为 CI 里的互通测试对端，从源码单独编译运行，不随本项目分发 | GPL-3.0 | https://github.com/enfein/mieru |
@@ -71,6 +74,5 @@ testv 本身以 MIT 许可证发布（见 [LICENSE](LICENSE)）。本文件列�
 | 项目 | 计划用途 | 许可证（接入时核实） |
 |---|---|---|
 | Tailscale (tsnet / libtailscale) | 内嵌 Tailscale 端点 | BSD-3-Clause |
-| uTLS | REALITY 过渡期 TLS 指纹（Go 桥接） | BSD-3-Clause |
 
 > 名称说明：Surge、Clash、sing-box 等名称和商标归各自所有者。本项目和它们没有关联，只是兼容它们的配置格式。

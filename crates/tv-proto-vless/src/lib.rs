@@ -5,6 +5,8 @@
 //! Address types: 1 IPv4, 2 domain, 3 IPv6. UDP (cmd 2): each packet is
 //! prefixed with a 2-byte big-endian length, both directions.
 
+pub mod reality;
+
 use std::io;
 use std::net::SocketAddr;
 use std::pin::Pin;
@@ -141,20 +143,30 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for VlessStream<S> {
     }
 }
 
+enum Security {
+    None,
+    Tls(TlsClient),
+    Reality(reality::RealityClient),
+}
+
 pub struct VlessOutbound {
     name: String,
     server: Address,
     uuid: [u8; 16],
-    tls: Option<TlsClient>,
+    tls: Security,
     udp: bool,
     dns: Arc<Dns>,
 }
 
 impl VlessOutbound {
     pub fn new(node: &VlessNode, dns: Arc<Dns>) -> io::Result<Self> {
-        let tls = match &node.tls {
-            Some(t) => Some(TlsClient::new(t, &node.server, &[])?),
-            None => None,
+        let tls = match (&node.reality, &node.tls) {
+            (Some(r), t) => {
+                let sni = t.as_ref().and_then(|t| t.sni.clone()).unwrap_or_else(|| node.server.clone());
+                Security::Reality(reality::RealityClient::new(r, &sni)?)
+            }
+            (None, Some(t)) => Security::Tls(TlsClient::new(t, &node.server, &[])?),
+            (None, None) => Security::None,
         };
         Ok(Self {
             name: node.name.clone(),
@@ -170,8 +182,9 @@ impl VlessOutbound {
     async fn open(&self, cmd: u8, target: &Address) -> io::Result<VlessStream<BoxStream>> {
         let tcp = tv_core::outbound::dial(&self.dns, &self.server).await?;
         let mut stream: BoxStream = match &self.tls {
-            Some(t) => Box::new(t.connect(tcp).await?),
-            None => Box::new(tcp),
+            Security::Tls(t) => Box::new(t.connect(tcp).await?),
+            Security::Reality(r) => Box::new(r.connect(tcp).await?),
+            Security::None => Box::new(tcp),
         };
         stream.write_all(&encode_request(&self.uuid, cmd, target)).await?;
         stream.flush().await?;

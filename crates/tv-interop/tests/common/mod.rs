@@ -69,6 +69,8 @@ pub async fn start(bin: &str, args: &[&str], dir: &Path, port: u16, udp_only: bo
     let child = Command::new(bin)
         .args(args)
         .current_dir(dir)
+        // Keep test peers offline (hysteria checks for updates by default).
+        .env("HYSTERIA_DISABLE_UPDATE_CHECK", "1")
         .stdout(log.try_clone().unwrap())
         .stderr(log)
         .stdin(Stdio::null())

@@ -46,7 +46,8 @@
   - [x] 共用 TLS 客户端层（rustls；SNI / ALPN / 跳过校验 / 自定义 CA）
   - [x] AnyTLS（会话复用、padding scheme、服务端更新 scheme、UDP over TCP v2），与 sing-box 互通测试
   - [x] VLESS + TLS（TCP + UDP），与 sing-box、Xray 互通测试
-  - [ ] VLESS REALITY + Vision
+  - [x] VLESS REALITY（自写 TLS 1.3 客户端、Chrome 风格 ClientHello、X25519 / X25519MLKEM768），与 Xray、sing-box 互通测试
+  - [ ] VLESS Vision（xtls-rprx-vision）
   - [x] Hysteria2（quinn、HTTP/3 认证、TCP + UDP 分片、Brutal / BBR、Salamander 混淆），与官方服务端、sing-box 互通测试
   - [ ] Hysteria2 端口跳跃
 

@@ -301,8 +301,22 @@ pub struct VlessNode {
     /// TLS settings. Omit for plain TCP (not recommended).
     #[serde(default)]
     pub tls: Option<TlsConfig>,
+    /// REALITY instead of ordinary TLS. The server name comes from
+    /// `tls.sni` (or `server`); other `tls` options are not used.
+    #[serde(default)]
+    pub reality: Option<RealityConfig>,
     #[serde(default = "yes")]
     pub udp: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub struct RealityConfig {
+    /// Server public key (X25519, base64url as printed by `xray x25519`).
+    pub public_key: String,
+    /// Short ID in hex, 0 to 16 characters.
+    #[serde(default)]
+    pub short_id: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -506,6 +520,25 @@ impl Config {
                     name: v.name.clone(),
                     reason: format!("vless flow `{}` is not supported yet", v.flow.as_deref().unwrap_or_default()),
                 });
+            }
+            if let Node::Vless(v) = node
+                && let Some(r) = &v.reality
+            {
+                let sid_ok = r.short_id.len() <= 16
+                    && r.short_id.len().is_multiple_of(2)
+                    && r.short_id.chars().all(|c| c.is_ascii_hexdigit());
+                if !sid_ok {
+                    return Err(ConfigError::Node {
+                        name: v.name.clone(),
+                        reason: "reality short-id must be 0 to 16 hex characters (even length)".into(),
+                    });
+                }
+                if r.public_key.trim().is_empty() {
+                    return Err(ConfigError::Node {
+                        name: v.name.clone(),
+                        reason: "reality public-key is empty".into(),
+                    });
+                }
             }
             if let Node::Hysteria2(h) = node {
                 match h.obfs.as_deref() {
@@ -762,11 +795,11 @@ rules:
             .filter(|l| ["type: vless", "type: anytls", "type: hysteria2"].iter().any(|t| l.contains(t)))
             .map(|l| l.trim_start().trim_start_matches("# "))
             .collect();
-        assert_eq!(lines.len(), 3);
+        assert_eq!(lines.len(), 4);
         let extra: String = lines.iter().map(|l| format!("  {l}\n")).collect();
         let yaml = SAMPLE.replace("nodes:\n", &format!("nodes:\n{extra}"));
         let v = Config::from_yaml(&yaml).unwrap();
-        assert_eq!(v.config.nodes.len(), 4);
+        assert_eq!(v.config.nodes.len(), 5);
     }
 
     #[test]

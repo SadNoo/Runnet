@@ -49,7 +49,7 @@ async fn run_checks(port: u16, obfs: bool, up: Option<u64>, udp_sizes: &[usize])
 
 fn official_config(port: u16, cert: &str, key: &str, obfs: bool) -> String {
     let mut c = format!(
-        "listen: 127.0.0.1:{port}\ndisableUpdateCheck: true\ntls:\n  cert: {cert}\n  key: {key}\nauth:\n  type: password\n  password: {PASSWORD}\n"
+        "listen: 127.0.0.1:{port}\ntls:\n  cert: {cert}\n  key: {key}\nauth:\n  type: password\n  password: {PASSWORD}\n"
     );
     if obfs {
         c += &format!("obfs:\n  type: salamander\n  salamander:\n    password: {OBFS}\n");
