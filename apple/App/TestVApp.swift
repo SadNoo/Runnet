@@ -72,6 +72,13 @@ struct MenuView: View {
             Button("Edit Config…") { model.editConfig() }
             Button("Show Config in Finder") { model.revealConfig() }
             Button("Reload Config") { model.reload() }
+            Button("Import Config…") { model.importConfig() }
+            Menu("Export Config As") {
+                Button("Clash / mihomo") { model.exportConfig(as: "clash", ext: "yaml") }
+                Button("Surge") { model.exportConfig(as: "surge", ext: "conf") }
+                Button("sing-box") { model.exportConfig(as: "sing-box", ext: "json") }
+                Button("Share Links") { model.exportConfig(as: "links", ext: "txt") }
+            }
             Button("Open Dashboard") { model.openDashboard() }
             if !model.extensionReady {
                 Button("Install Extension") { model.installExtension() }

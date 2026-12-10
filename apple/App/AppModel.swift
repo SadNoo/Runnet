@@ -49,6 +49,64 @@ final class AppModel: NSObject, ObservableObject {
         NSWorkspace.shared.activateFileViewerSelecting([configURL])
     }
 
+    /// Takes nodes, groups, rules and rule sets from a Clash / Surge /
+    /// sing-box file or share links; keeps tun, dns, api... of the current
+    /// config. The old file is kept as config.yaml.bak.
+    func importConfig() {
+        let panel = NSOpenPanel()
+        panel.title = "Import Clash / Surge / sing-box config or share links"
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard let input = try? String(contentsOf: url, encoding: .utf8) else {
+            message = "Cannot read \(url.lastPathComponent) as text."
+            return
+        }
+        let r = Core.convert(input, base: readConfig())
+        guard let out = r.output else {
+            message = "Import failed: \(r.error ?? "unknown error")"
+            return
+        }
+        let backup = configURL.appendingPathExtension("bak")
+        do {
+            try? FileManager.default.removeItem(at: backup)
+            try? FileManager.default.copyItem(at: configURL, to: backup)
+            try out.write(to: configURL, atomically: true, encoding: .utf8)
+        } catch {
+            message = "Cannot write config: \(error.localizedDescription)"
+            return
+        }
+        let w = r.warnings ?? []
+        message = w.isEmpty
+            ? "Imported \(url.lastPathComponent). Previous config: config.yaml.bak"
+            : "Imported with \(w.count) note(s):\n" + w.prefix(5).joined(separator: "\n")
+                + (w.count > 5 ? "\n…" : "")
+        if connected { reload() }
+    }
+
+    /// Writes the current config as Clash / Surge / sing-box / share links.
+    func exportConfig(as format: String, ext: String) {
+        guard let yaml = readConfig() else { return }
+        let r = Core.convert(yaml, to: format)
+        guard let out = r.output else {
+            message = "Export failed: \(r.error ?? "unknown error")"
+            return
+        }
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "testv-\(format).\(ext)"
+        NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try out.write(to: url, atomically: true, encoding: .utf8)
+        } catch {
+            message = "Cannot write \(url.lastPathComponent): \(error.localizedDescription)"
+            return
+        }
+        let w = r.warnings ?? []
+        message = w.isEmpty ? nil : "Exported; left out:\n" + w.prefix(5).joined(separator: "\n") + (w.count > 5 ? "\n…" : "")
+    }
+
     private func readConfig() -> String? {
         try? String(contentsOf: configURL, encoding: .utf8)
     }

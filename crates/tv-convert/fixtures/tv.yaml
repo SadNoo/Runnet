@@ -1,0 +1,37 @@
+version: 1
+general:
+  log-level: info
+  mixed: { listen: 127.0.0.1, port: 7890 }
+dns:
+  servers:
+    - { name: ali, address: "https://223.5.5.5/dns-query" }
+    - { name: cf, address: "tls://1.1.1.1" }
+  rules: ["DOMAIN-SUFFIX,cn,ali", "FINAL,cf"]
+  fake-ip: { range: 198.18.0.0/15 }
+api: { listen: 127.0.0.1:9090, secret: s }
+nodes:
+  - { name: hk-ss, type: ss, server: hk.example.com, port: 443, method: 2022-blake3-aes-128-gcm, password: "KXjU/wu5xCpZ+AHKBRGerw==" }
+  - { name: jp-ss, type: ss, server: 203.0.113.10, port: 8388, method: chacha20-ietf-poly1305, password: "p@ss:word", udp: false }
+  - { name: us-vless, type: vless, server: us.example.com, port: 443, uuid: b831381d-6324-4d53-ad4f-8cda48b30811, tls: { alpn: [h2, http/1.1], sni: cdn.example.com } }
+  - { name: us-reality, type: vless, server: 203.0.113.20, port: 443, uuid: b831381d-6324-4d53-ad4f-8cda48b30811, flow: xtls-rprx-vision, tls: { sni: www.example.com }, reality: { public-key: jNXHt1yRo0vDuchQlIP6Z0ZvjT3KtzVI-T4E7RoLJS0, short-id: 0123abcd } }
+  - { name: jp-anytls, type: anytls, server: jp.example.com, port: 443, password: "pw", tls: { sni: jp.example.com, insecure: true } }
+  - { name: sg-hy2, type: hysteria2, server: sg.example.com, port: 443, password: "pw", tls: { sni: sg.example.com } }
+  - { name: sg-hy2-obfs, type: hysteria2, server: "2001:db8::1", port: 8443, password: "pw", obfs: salamander, obfs-password: ob, up: 30, down: 200 }
+  - { name: tw-mieru, type: mieru, server: tw.example.com, port: 2999, username: alice, password: pw }
+groups:
+  - { name: Proxy, type: select, use: [Auto, hk-ss, us-reality, DIRECT] }
+  - { name: Auto, type: url-test, use: [hk-ss, jp-anytls, sg-hy2], interval: 600, tolerance: 80 }
+  - { name: Fall, type: fallback, use: [sg-hy2, jp-anytls], interval: 120 }
+rule-sets:
+  china: { url: "https://example.com/ChinaMax.list" }
+  ads: { url: "https://example.com/ads.txt", behavior: domain }
+rules:
+  - DOMAIN-SUFFIX,google.com,Proxy
+  - DOMAIN,ad.example.com,REJECT
+  - DOMAIN-KEYWORD,openai,us-reality
+  - RULE-SET,ads,REJECT
+  - RULE-SET,china,DIRECT
+  - IP-CIDR,192.168.0.0/16,DIRECT,no-resolve
+  - GEOIP,LAN,DIRECT
+  - GEOIP,CN,DIRECT
+  - FINAL,Proxy

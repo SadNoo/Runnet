@@ -1,0 +1,9 @@
+ss://MjAyMi1ibGFrZTMtYWVzLTEyOC1nY206S1hqVS93dTV4Q3BaK0FIS0JSR2Vydz09@hk.example.com:443#HK%2001
+ss://Y2hhY2hhMjAtaWV0Zi1wb2x5MTMwNTpwdw@1.2.3.4:8388/?plugin=obfs-local%3Bobfs%3Dtls#obfs
+ss://Y2hhY2hhMjAtaWV0Zi1wb2x5MTMwNTpwd0AxLjIuMy40OjgzODg#legacy
+vless://b831381d-6324-4d53-ad4f-8cda48b30811@203.0.113.20:443?encryption=none&flow=xtls-rprx-vision&security=reality&sni=www.example.com&fp=chrome&pbk=jNXHt1yRo0vDuchQlIP6Z0ZvjT3KtzVI-T4E7RoLJS0&sid=0123abcd&type=tcp#US%20reality
+vless://b831381d-6324-4d53-ad4f-8cda48b30811@a.com:443?security=tls&type=ws&path=%2F#ws
+hysteria2://pw@sg.example.com:443/?sni=sg.example.com&obfs=salamander&obfs-password=ob&insecure=1#SG%20hy2
+hy2://p%40ss@[2001:db8::1]:8443#v6
+anytls://pw@jp.example.com:443/?sni=jp.example.com#JP
+vmess://eyJhZGQiOiJiLmNvbSJ9

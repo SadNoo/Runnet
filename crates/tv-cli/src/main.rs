@@ -28,6 +28,28 @@ enum Cmd {
     },
     /// Print the JSON Schema of the config file.
     Schema,
+    /// Convert between testv, Clash / mihomo, Surge, sing-box and share links.
+    ///
+    /// The input format is detected unless given. What cannot be carried
+    /// over is listed on stderr.
+    Convert {
+        /// Input file (`-` for stdin).
+        #[arg(short, long, default_value = "-")]
+        input: PathBuf,
+        /// Output file (stdout if omitted).
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+        /// tv, clash, surge, sing-box or links.
+        #[arg(long)]
+        from: Option<tv_convert::Format>,
+        /// tv, clash, surge, sing-box or links.
+        #[arg(long, default_value = "tv")]
+        to: tv_convert::Format,
+        /// Keep this config's settings (tun, dns, api...) and take only
+        /// nodes, groups, rules and rule sets from the input. Implies --to tv.
+        #[arg(long)]
+        merge_into: Option<PathBuf>,
+    },
 }
 
 fn load(path: &PathBuf) -> Result<Validated> {
@@ -42,6 +64,9 @@ async fn main() -> Result<()> {
         Cmd::Schema => {
             println!("{}", serde_json::to_string_pretty(&tv_config::json_schema())?);
             Ok(())
+        }
+        Cmd::Convert { input, output, from, to, merge_into } => {
+            convert(&input, output.as_deref(), from, to, merge_into.as_deref())
         }
         Cmd::Check { config } => {
             let cfg = load(&config)?;
@@ -61,6 +86,39 @@ async fn main() -> Result<()> {
             run(cfg, dir.to_path_buf()).await
         }
     }
+}
+
+fn convert(
+    input: &std::path::Path,
+    output: Option<&std::path::Path>,
+    from: Option<tv_convert::Format>,
+    to: tv_convert::Format,
+    merge_into: Option<&std::path::Path>,
+) -> Result<()> {
+    use std::io::Read;
+    let text = if input.as_os_str() == "-" {
+        let mut s = String::new();
+        std::io::stdin().read_to_string(&mut s)?;
+        s
+    } else {
+        std::fs::read_to_string(input).with_context(|| format!("reading {}", input.display()))?
+    };
+    let out = match merge_into {
+        Some(base) => {
+            let base = std::fs::read_to_string(base).with_context(|| format!("reading {}", base.display()))?;
+            tv_convert::merge_into(&text, from, &base)
+        }
+        None => tv_convert::convert(&text, from, to),
+    }
+    .context("conversion failed")?;
+    for w in &out.warnings {
+        eprintln!("warning: {w}");
+    }
+    match output {
+        Some(p) => std::fs::write(p, &out.value).with_context(|| format!("writing {}", p.display()))?,
+        None => print!("{}", out.value),
+    }
+    Ok(())
 }
 
 async fn run(cfg: Validated, config_dir: PathBuf) -> Result<()> {

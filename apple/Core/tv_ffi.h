@@ -36,6 +36,15 @@ int tv_check_config(const char *config_yaml, char *err_buf, size_t err_len);
 char *tv_tun_settings_json(const char *config_yaml);
 
 /*
+ * Convert a config between formats. from / to: "clash", "surge", "sing-box",
+ * "links", "tv"; from NULL or "" = detect. With base_yaml (our config) the
+ * result is base_yaml with nodes, groups, rules and rule sets from input
+ * (to is ignored). Returns JSON {"output": "...", "warnings": [...]} or
+ * {"error": "..."}. Free with tv_string_free.
+ */
+char *tv_convert_json(const char *input, const char *from, const char *to, const char *base_yaml);
+
+/*
  * Start the core. tun_fd: utun fd, or -1 to find the Network Extension's utun
  * automatically (only used when the config enables tun). interface: physical
  * interface for outgoing sockets ("en0") or NULL. NULL on failure, with a

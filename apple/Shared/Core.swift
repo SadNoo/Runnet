@@ -45,4 +45,25 @@ enum Core {
         defer { tv_string_free(p) }
         return try? JSONDecoder().decode(TunSettings.self, from: Data(String(cString: p).utf8))
     }
+
+    struct Converted: Decodable {
+        let output: String?
+        let warnings: [String]?
+        let error: String?
+    }
+
+    /// Converts `input` (format detected) to `to` ("tv", "clash", "surge",
+    /// "sing-box", "links"). With `base`, returns `base` with the proxy
+    /// content (nodes, groups, rules, rule sets) of `input`.
+    static func convert(_ input: String, to: String = "tv", base: String? = nil) -> Converted {
+        let p: UnsafeMutablePointer<CChar>? = if let base {
+            tv_convert_json(input, nil, to, base)
+        } else {
+            tv_convert_json(input, nil, to, nil)
+        }
+        guard let p else { return Converted(output: nil, warnings: nil, error: "conversion failed") }
+        defer { tv_string_free(p) }
+        return (try? JSONDecoder().decode(Converted.self, from: Data(String(cString: p).utf8)))
+            ?? Converted(output: nil, warnings: nil, error: "bad reply from core")
+    }
 }

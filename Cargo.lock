@@ -2471,6 +2471,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "tv-config",
+ "tv-convert",
  "tv-core",
  "tv-runtime",
 ]
@@ -2485,6 +2486,19 @@ dependencies = [
  "serde_json",
  "serde_yaml_ng",
  "thiserror",
+]
+
+[[package]]
+name = "tv-convert"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "ipnet",
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
+ "thiserror",
+ "tv-config",
 ]
 
 [[package]]
@@ -2531,6 +2545,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "tv-config",
+ "tv-convert",
  "tv-core",
  "tv-runtime",
 ]
@@ -2547,6 +2562,7 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "tv-config",
+ "tv-convert",
  "tv-core",
  "tv-proto-anytls",
  "tv-proto-hysteria2",

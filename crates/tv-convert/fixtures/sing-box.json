@@ -1,0 +1,58 @@
+{
+  "log": { "level": "warn" },
+  "dns": {
+    "servers": [
+      { "type": "https", "tag": "ali", "server": "223.5.5.5", "path": "/dns-query", "tls": { "server_name": "dns.alidns.com" } },
+      { "type": "tls", "tag": "google", "server": "dns.google", "domain_resolver": "local" },
+      { "type": "udp", "tag": "local", "server": "119.29.29.29" },
+      { "type": "fakeip", "tag": "fakeip", "inet4_range": "198.18.0.0/15" }
+    ],
+    "rules": [
+      { "domain_suffix": [".cn"], "server": "ali" },
+      { "query_type": ["A", "AAAA"], "server": "fakeip" },
+      { "clash_mode": "Direct", "server": "local" }
+    ],
+    "final": "google",
+    "strategy": "ipv4_only"
+  },
+  "inbounds": [
+    { "type": "mixed", "tag": "mixed-in", "listen": "127.0.0.1", "listen_port": 2080 },
+    { "type": "tun", "tag": "tun-in", "address": ["172.19.0.1/30"], "mtu": 9000, "auto_route": true }
+  ],
+  "outbounds": [
+    { "type": "selector", "tag": "proxy", "outbounds": ["auto", "hk", "us-reality", "direct"], "default": "hk" },
+    { "type": "urltest", "tag": "auto", "outbounds": ["hk", "jp", "sg", "ws"], "interval": "5m", "tolerance": 30 },
+    { "type": "shadowsocks", "tag": "hk", "server": "hk.example.com", "server_port": 443, "method": "2022-blake3-aes-128-gcm", "password": "KXjU/wu5xCpZ+AHKBRGerw==" },
+    { "type": "vless", "tag": "us-reality", "server": "203.0.113.20", "server_port": 443, "uuid": "b831381d-6324-4d53-ad4f-8cda48b30811", "flow": "xtls-rprx-vision",
+      "tls": { "enabled": true, "server_name": "www.example.com", "utls": { "enabled": true, "fingerprint": "chrome" },
+               "reality": { "enabled": true, "public_key": "jNXHt1yRo0vDuchQlIP6Z0ZvjT3KtzVI-T4E7RoLJS0", "short_id": "0123abcd" } } },
+    { "type": "anytls", "tag": "jp", "server": "jp.example.com", "server_port": 443, "password": "pw", "idle_session_timeout": "30s", "tls": { "enabled": true, "server_name": "jp.example.com" } },
+    { "type": "hysteria2", "tag": "sg", "server": "sg.example.com", "server_port": 443, "password": "pw", "up_mbps": 30, "down_mbps": 200,
+      "obfs": { "type": "salamander", "password": "ob" }, "tls": { "enabled": true, "server_name": "sg.example.com", "alpn": ["h3"] } },
+    { "type": "vless", "tag": "ws", "server": "a.com", "server_port": 443, "uuid": "b831381d-6324-4d53-ad4f-8cda48b30811", "transport": { "type": "ws", "path": "/" } },
+    { "type": "trojan", "tag": "trojan", "server": "t.com", "server_port": 443, "password": "x" },
+    { "type": "direct", "tag": "direct" }
+  ],
+  "route": {
+    "rule_set": [
+      { "type": "remote", "tag": "geoip-cn", "format": "binary", "url": "https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-cn.srs" },
+      { "type": "remote", "tag": "geosite-cn", "format": "binary", "url": "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-cn.srs" }
+    ],
+    "rules": [
+      { "action": "sniff" },
+      { "protocol": "dns", "action": "hijack-dns" },
+      { "domain_suffix": ["google.com", ".youtube.com"], "domain": ["openai.com"], "outbound": "proxy" },
+      { "domain_keyword": ["ads"], "action": "reject" },
+      { "ip_is_private": true, "outbound": "direct" },
+      { "ip_cidr": ["10.0.0.0/8"], "outbound": "direct" },
+      { "rule_set": ["geosite-cn"], "outbound": "direct" },
+      { "rule_set": ["geoip-cn"], "outbound": "direct" },
+      { "port": [22], "outbound": "direct" },
+      { "type": "logical", "mode": "and", "rules": [], "outbound": "direct" },
+      { "domain": ["t.example.com"], "outbound": "trojan" }
+    ],
+    "final": "proxy",
+    "auto_detect_interface": true
+  },
+  "experimental": { "clash_api": { "external_controller": "127.0.0.1:9090", "secret": "s3cret" } }
+}

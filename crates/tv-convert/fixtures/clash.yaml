@@ -1,0 +1,69 @@
+mixed-port: 7890
+allow-lan: false
+log-level: warning
+external-controller: 127.0.0.1:9090
+secret: s3cret
+tun:
+  enable: true
+  stack: mixed
+  auto-route: true
+hosts:
+  router.lan: 192.168.1.1
+  '*.wild': 1.1.1.1
+dns:
+  enable: true
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  fake-ip-filter: ['*.lan', 'geosite:cn', 'time.apple.com']
+  default-nameserver: [223.5.5.5]
+  nameserver: [https://dns.alidns.com/dns-query, 119.29.29.29]
+  fallback: [tls://8.8.4.4]
+  nameserver-policy:
+    '+.corp.example': 10.0.0.53
+    'geosite:cn': 223.5.5.5
+proxies:
+  - { name: "HK 01", type: ss, server: hk.example.com, port: 443, cipher: 2022-blake3-aes-128-gcm, password: "KXjU/wu5xCpZ+AHKBRGerw==", udp: true }
+  - { name: "HK 02, backup", type: ss, server: 1.2.3.4, port: 8388, cipher: chacha20-ietf-poly1305, password: pw }
+  - { name: obfs, type: ss, server: 1.2.3.5, port: 8388, cipher: aes-128-gcm, password: pw, plugin: obfs, plugin-opts: { mode: tls } }
+  - name: US reality
+    type: vless
+    server: 203.0.113.20
+    port: 443
+    uuid: b831381d-6324-4d53-ad4f-8cda48b30811
+    network: tcp
+    tls: true
+    udp: true
+    flow: xtls-rprx-vision
+    servername: www.example.com
+    reality-opts: { public-key: jNXHt1yRo0vDuchQlIP6Z0ZvjT3KtzVI-T4E7RoLJS0, short-id: 0123abcd }
+    client-fingerprint: chrome
+  - { name: ws node, type: vless, server: a.com, port: 443, uuid: b831381d-6324-4d53-ad4f-8cda48b30811, network: ws, tls: true }
+  - { name: JP anytls, type: anytls, server: jp.example.com, port: 443, password: pw, sni: jp.example.com, skip-cert-verify: true, idle-session-timeout: 30 }
+  - { name: SG hy2, type: hysteria2, server: sg.example.com, port: 443, ports: 20000-30000, password: pw, obfs: salamander, obfs-password: ob, up: "30 Mbps", down: "200 Mbps", sni: sg.example.com }
+  - { name: TW mieru, type: mieru, server: tw.example.com, port: 2999, transport: TCP, username: alice, password: pw }
+  - { name: vmess node, type: vmess, server: b.com, port: 443, uuid: b831381d-6324-4d53-ad4f-8cda48b30811, alterId: 0, cipher: auto }
+proxy-groups:
+  - { name: Proxy, type: select, proxies: [Auto, "HK 01", "HK 02, backup", US reality, ws node, DIRECT] }
+  - { name: Auto, type: url-test, proxies: ["HK 01", JP anytls, SG hy2, TW mieru, vmess node], url: "https://cp.cloudflare.com", interval: 600, tolerance: 80 }
+  - { name: Fall, type: fallback, proxies: [SG hy2, JP anytls], interval: 120 }
+  - { name: Only vmess, type: select, proxies: [vmess node] }
+  - { name: Balance, type: load-balance, proxies: ["HK 01", JP anytls], strategy: round-robin }
+rule-providers:
+  apple: { type: http, behavior: domain, url: "https://example.com/apple.yaml", path: ./ruleset/apple.yaml, interval: 86400 }
+  cncidr: { type: http, behavior: ipcidr, format: text, url: "https://example.com/cncidr.txt", interval: 43200 }
+  binary: { type: http, behavior: domain, format: mrs, url: "https://example.com/x.mrs" }
+rules:
+  - DOMAIN-SUFFIX,google.com,Proxy
+  - DOMAIN,ad.example.com,REJECT
+  - DOMAIN-KEYWORD,openai,US reality
+  - RULE-SET,apple,DIRECT
+  - RULE-SET,binary,Proxy
+  - PROCESS-NAME,curl,DIRECT
+  - GEOSITE,cn,DIRECT
+  - DST-PORT,22,DIRECT
+  - IP-CIDR,192.168.0.0/16,DIRECT,no-resolve
+  - IP-CIDR6,fc00::/7,DIRECT
+  - RULE-SET,cncidr,DIRECT,no-resolve
+  - DOMAIN,vm.example.com,Only vmess
+  - GEOIP,CN,DIRECT
+  - MATCH,Proxy

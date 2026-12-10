@@ -10,13 +10,13 @@
 |---|---|
 | 入站：mixed（HTTP 代理 + SOCKS5，含 UDP）、TUN（用户态协议栈） | ✅ |
 | DNS：UDP / TCP / DoT / DoH、按域名分流、缓存、Fake-IP、DNS 劫持 | ✅ |
-| 规则：DOMAIN / DOMAIN-SUFFIX / DOMAIN-KEYWORD / IP-CIDR / FINAL；模式 rule / global / direct | ✅ |
-| 策略组：select（含自动生成的 GLOBAL 组） | ✅ |
-| Shadowsocks：SS-2022（blake3-aes-128/256-gcm、chacha20）+ AEAD，TCP + UDP | ✅ |
+| 规则：DOMAIN / DOMAIN-SUFFIX / DOMAIN-KEYWORD / IP-CIDR / GEOIP / RULE-SET / FINAL；模式 rule / global / direct；嗅探 | ✅ |
+| 策略组：select、url-test、fallback | ✅ |
+| 协议：Shadowsocks（2022 + AEAD）、mieru、VLESS（TLS / REALITY / Vision）、AnyTLS、Hysteria2，均含 UDP | ✅ 和官方实现做互通测试 |
+| 配置导入导出：Clash / mihomo、Surge、sing-box、分享链接（[说明](docs/CONVERT.md)） | ✅ |
 | 控制 API（兼容 Clash，可用 metacubexd / zashboard） | ✅ |
 | macOS 菜单栏 App + Network Extension | ✅ 已写完，CI 编译；需要在你的 Mac 上签名并实测 |
-| url-test、GEOIP / RULE-SET、嗅探 | P1.5 |
-| Hysteria2、AnyTLS、VLESS(+REALITY)、Tailscale、Mieru | P2–P3 |
+| Hysteria2 端口跳跃、Tailscale | 计划中 |
 
 完整计划见 [docs/ROADMAP.md](docs/ROADMAP.md)，设计说明见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 
@@ -38,6 +38,14 @@ sudo ./target/release/tv run -c config.yaml  # 有 tun 段：接管整机流量�
 ```bash
 ./target/release/tv run -c config.yaml
 curl -x socks5h://127.0.0.1:7890 https://ifconfig.me
+```
+
+导入 Clash / Surge / sing-box 配置或订阅（详见 [docs/CONVERT.md](docs/CONVERT.md)）：
+
+```bash
+./target/release/tv convert -i clash.yaml -o config.yaml                 # 整份转换
+./target/release/tv convert -i sub.txt --merge-into config.yaml -o config.yaml  # 只换节点、策略组和规则
+./target/release/tv convert -i config.yaml --to sing-box -o sing-box.json # 导出
 ```
 
 编辑器补全：先执行 `./target/release/tv schema > testv.schema.json`，再在 YAML 第一行写

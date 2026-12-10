@@ -55,7 +55,7 @@
 ## P3 生态
 
 - [ ] Tailscale 端点（libtailscale，支持 MagicDNS、exit node 作为节点、Headscale）
-- [ ] 配置导入导出：Surge / Clash / sing-box，基于能力矩阵，不支持的项给出警告
+- [x] 配置导入导出：Surge / Clash / sing-box / 分享链接（含 base64 订阅），不支持的项给出警告；`tv convert`、App 菜单导入导出（[说明](CONVERT.md)）
 - [ ] 订阅：拉取、过滤、重命名、合并
 
 ## P4 高级功能

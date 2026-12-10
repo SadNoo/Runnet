@@ -341,6 +341,48 @@ pub unsafe extern "C" fn tv_set_data_dir(path: *const c_char) {
     *DATA_DIR.write().unwrap() = unsafe { str_arg(path) }.map(str::to_string);
 }
 
+/// Converts a config between formats, as JSON:
+/// `{"output": "...", "warnings": ["..."]}` or `{"error": "..."}`.
+/// `from`: "clash", "surge", "sing-box", "links", "tv", or NULL / "" to detect.
+/// `to`: the same names. With `base_yaml` (our config) the result is our
+/// YAML: `base_yaml` with nodes, groups, rules and rule sets taken from
+/// `input`; `to` is ignored then. Free the result with `tv_string_free`.
+///
+/// # Safety
+/// String arguments NUL-terminated or NULL.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tv_convert_json(
+    input: *const c_char,
+    from: *const c_char,
+    to: *const c_char,
+    base_yaml: *const c_char,
+) -> *mut c_char {
+    let r = catch_unwind(|| -> anyhow::Result<serde_json::Value> {
+        let input = unsafe { str_arg(input) }.ok_or_else(|| anyhow::anyhow!("input is not valid UTF-8 or NULL"))?;
+        let fmt = |s: Option<&str>| -> anyhow::Result<Option<tv_convert::Format>> {
+            match s.filter(|s| !s.is_empty()) {
+                Some(s) => Ok(Some(s.parse().map_err(anyhow::Error::msg)?)),
+                None => Ok(None),
+            }
+        };
+        let from = fmt(unsafe { str_arg(from) })?;
+        let out = match unsafe { str_arg(base_yaml) } {
+            Some(base) => tv_convert::merge_into(input, from, base)?,
+            None => {
+                let to = fmt(unsafe { str_arg(to) })?.unwrap_or(tv_convert::Format::Tv);
+                tv_convert::convert(input, from, to)?
+            }
+        };
+        Ok(json!({ "output": out.value, "warnings": out.warnings }))
+    });
+    let v = match r {
+        Ok(Ok(v)) => v,
+        Ok(Err(e)) => json!({ "error": format!("{e:#}") }),
+        Err(_) => json!({ "error": "internal error (panic)" }),
+    };
+    out_string(v.to_string())
+}
+
 /// Version string, e.g. "0.1.0". Free with `tv_string_free`.
 #[unsafe(no_mangle)]
 pub extern "C" fn tv_version() -> *mut c_char {
@@ -371,6 +413,29 @@ mod tests {
         let s = unsafe { CStr::from_ptr(p) }.to_str().unwrap().to_string();
         unsafe { tv_string_free(p) };
         s
+    }
+
+    #[test]
+    fn convert_json() {
+        let links = c("ss://YWVzLTEyOC1nY206cHc@1.2.3.4:8388#a\nvmess://x");
+        let v: serde_json::Value = serde_json::from_str(&take(unsafe {
+            tv_convert_json(links.as_ptr(), std::ptr::null(), c("clash").as_ptr(), std::ptr::null())
+        }))
+        .unwrap();
+        assert!(v["output"].as_str().unwrap().contains("cipher: aes-128-gcm"), "{v}");
+        assert_eq!(v["warnings"].as_array().unwrap().len(), 1);
+        let base = c("version: 1\napi: { listen: 127.0.0.1:9091 }\n");
+        let v: serde_json::Value = serde_json::from_str(&take(unsafe {
+            tv_convert_json(links.as_ptr(), c("").as_ptr(), std::ptr::null(), base.as_ptr())
+        }))
+        .unwrap();
+        let out = v["output"].as_str().unwrap();
+        assert!(out.contains("127.0.0.1:9091") && out.contains("aes-128-gcm"), "{out}");
+        let v: serde_json::Value = serde_json::from_str(&take(unsafe {
+            tv_convert_json(c("?").as_ptr(), std::ptr::null(), std::ptr::null(), std::ptr::null())
+        }))
+        .unwrap();
+        assert!(v["error"].is_string());
     }
 
     #[test]
