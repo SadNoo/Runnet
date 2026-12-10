@@ -64,9 +64,14 @@ async fn xray() {
             "streamSettings": { "network": "tcp", "security": "tls",
                 "tlsSettings": { "certificates": [{ "certificateFile": cert, "keyFile": key }] } }
         }],
-        // Recent Xray blocks private/loopback targets by default.
+        // Recent Xray blocks private/loopback targets by default. The allow
+        // rule is `finalRules` in releases and `firewall` in newer sources;
+        // unknown keys are ignored, so set both.
         "outbounds": [{ "protocol": "freedom",
-            "settings": { "firewall": [{ "action": "allow", "ip": ["127.0.0.0/8", "::1/128"] }] } }]
+            "settings": {
+                "finalRules": [{ "action": "allow", "ip": ["127.0.0.0/8", "::1/128"] }],
+                "firewall": [{ "action": "allow", "ip": ["127.0.0.0/8", "::1/128"] }]
+            } }]
     });
     std::fs::write(dir.join("config.json"), cfg.to_string()).unwrap();
     let _peer = start(&bin, &["run", "-c", "config.json"], &dir, port, false).await;
