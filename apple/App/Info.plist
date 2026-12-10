@@ -13,7 +13,7 @@
 	<key>CFBundleName</key>
 	<string>$(PRODUCT_NAME)</string>
 	<key>CFBundleDisplayName</key>
-	<string>TestV</string>
+	<string>Runnet</string>
 	<key>CFBundlePackageType</key>
 	<string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
 	<key>CFBundleShortVersionString</key>
@@ -25,9 +25,9 @@
 	<!-- Menu bar only, no Dock icon. -->
 	<key>LSUIElement</key>
 	<true/>
-	<key>TVAppGroup</key>
-	<string>$(TV_APP_GROUP)</string>
-	<key>TVExtensionID</key>
-	<string>$(TV_BUNDLE_ID).tunnel</string>
+	<key>RunnetAppGroup</key>
+	<string>$(RUNNET_APP_GROUP)</string>
+	<key>RunnetExtensionID</key>
+	<string>$(RUNNET_BUNDLE_ID).tunnel</string>
 </dict>
 </plist>

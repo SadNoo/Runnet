@@ -1,0 +1,18 @@
+[package]
+name = "runnet-runtime"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+anyhow = "1.0.105"
+tokio = { version = "1.54.1", features = ["full"] }
+tracing = "0.1.44"
+runnet-config = { version = "0.1.0", path = "../runnet-config" }
+runnet-core = { version = "0.1.0", path = "../runnet-core" }
+runnet-proto-anytls = { version = "0.1.0", path = "../runnet-proto-anytls" }
+runnet-proto-hysteria2 = { version = "0.1.0", path = "../runnet-proto-hysteria2" }
+runnet-proto-mieru = { version = "0.1.0", path = "../runnet-proto-mieru" }
+runnet-proto-ss = { version = "0.1.0", path = "../runnet-proto-ss" }
+runnet-proto-vless = { version = "0.1.0", path = "../runnet-proto-vless" }

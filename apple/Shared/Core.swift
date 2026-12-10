@@ -1,17 +1,17 @@
 import Foundation
 
-/// Swift view of the Rust core's C API (apple/Core/tv_ffi.h).
+/// Swift view of the Rust core's C API (apple/Core/runnet_ffi.h).
 enum Core {
     static var version: String {
-        guard let p = tv_version() else { return "?" }
-        defer { tv_string_free(p) }
+        guard let p = runnet_version() else { return "?" }
+        defer { runnet_string_free(p) }
         return String(cString: p)
     }
 
     /// nil if valid, otherwise the error message.
     static func check(_ yaml: String) -> String? {
         var buf = [CChar](repeating: 0, count: 4096)
-        return tv_check_config(yaml, &buf, buf.count) == 0 ? nil : String(cString: buf)
+        return runnet_check_config(yaml, &buf, buf.count) == 0 ? nil : String(cString: buf)
     }
 
     struct TunSettings: Decodable {
@@ -41,8 +41,8 @@ enum Core {
     }
 
     static func tunSettings(_ yaml: String) -> TunSettings? {
-        guard let p = tv_tun_settings_json(yaml) else { return nil }
-        defer { tv_string_free(p) }
+        guard let p = runnet_tun_settings_json(yaml) else { return nil }
+        defer { runnet_string_free(p) }
         return try? JSONDecoder().decode(TunSettings.self, from: Data(String(cString: p).utf8))
     }
 
@@ -52,17 +52,17 @@ enum Core {
         let error: String?
     }
 
-    /// Converts `input` (format detected) to `to` ("tv", "clash", "surge",
+    /// Converts `input` (format detected) to `to` ("runnet", "clash", "surge",
     /// "sing-box", "links"). With `base`, returns `base` with the proxy
     /// content (nodes, groups, rules, rule sets) of `input`.
-    static func convert(_ input: String, to: String = "tv", base: String? = nil) -> Converted {
+    static func convert(_ input: String, to: String = "runnet", base: String? = nil) -> Converted {
         let p: UnsafeMutablePointer<CChar>? = if let base {
-            tv_convert_json(input, nil, to, base)
+            runnet_convert_json(input, nil, to, base)
         } else {
-            tv_convert_json(input, nil, to, nil)
+            runnet_convert_json(input, nil, to, nil)
         }
         guard let p else { return Converted(output: nil, warnings: nil, error: "conversion failed") }
-        defer { tv_string_free(p) }
+        defer { runnet_string_free(p) }
         return (try? JSONDecoder().decode(Converted.self, from: Data(String(cString: p).utf8)))
             ?? Converted(output: nil, warnings: nil, error: "bad reply from core")
     }

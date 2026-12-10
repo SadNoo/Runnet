@@ -44,9 +44,9 @@ jobs:
         working-directory: apple
         run: |
           set -o pipefail
-          xcodebuild -project TestV.xcodeproj -target TestV -configuration Debug \
+          xcodebuild -project Runnet.xcodeproj -target Runnet -configuration Debug \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build | tail -40
-          test -d build/Debug/TestV.app/Contents/Library/SystemExtensions/*.systemextension
+          test -d build/Debug/Runnet.app/Contents/Library/SystemExtensions/*.systemextension
 
   tun-linux:
     # Real TUN device end to end (needs root): DNS hijack, fake-ip, TCP, UDP, REJECT.
@@ -58,7 +58,7 @@ jobs:
       - name: Build test binary
         id: build
         run: |
-          bin=$(cargo test -p tv-core --test tun_linux --no-run --message-format=json \
+          bin=$(cargo test -p runnet-core --test tun_linux --no-run --message-format=json \
                 | jq -r 'select(.profile.test == true and .executable != null) | .executable')
           echo "bin=$bin" >> "$GITHUB_OUTPUT"
       - run: sudo ${{ steps.build.outputs.bin }} --ignored --nocapture
@@ -84,7 +84,7 @@ jobs:
       - name: Build test binary
         id: build
         run: |
-          bin=$(cargo test -p tv-proto-mieru --test mita_interop --no-run --message-format=json \
+          bin=$(cargo test -p runnet-proto-mieru --test mita_interop --no-run --message-format=json \
                 | jq -r 'select(.profile.test == true and .executable != null) | .executable')
           echo "bin=$bin" >> "$GITHUB_OUTPUT"
       - name: Run against mita
@@ -137,4 +137,4 @@ jobs:
           XRAY_BIN: /tmp/peers/xray/xray
           HYSTERIA_BIN: /tmp/peers/hysteria
           INTEROP_REQUIRE: "1"
-        run: cargo test -p tv-interop -- --nocapture
+        run: cargo test -p runnet-interop -- --nocapture

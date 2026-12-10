@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
-# Interop test: tv (SS client) <-> sing-box (SS server, independent Go implementation).
+# Interop test: runnet (SS client) <-> sing-box (SS server, independent Go implementation).
 #
 # Usage: SING_BOX=/path/to/sing-box scripts/interop/ss-singbox.sh
-#   TV defaults to target/release/tv (build with `cargo build --release`).
+#   RUNNET defaults to target/release/runnet (build with `cargo build --release`).
 # Requires: python3, curl. Works on Linux and macOS.
 set -euo pipefail
 
 SING_BOX=${SING_BOX:-sing-box}
-TV=${TV:-target/release/tv}
+RUNNET=${RUNNET:-target/release/runnet}
 WORK=$(mktemp -d)
 PIDS=()
 cleanup() { for p in "${PIDS[@]}"; do kill "$p" 2>/dev/null || true; done; rm -rf "$WORK"; }
 trap cleanup EXIT
 
 command -v "$SING_BOX" >/dev/null || { echo "sing-box not found (set SING_BOX)"; exit 2; }
-[ -x "$TV" ] || { echo "tv binary not found at $TV (cargo build --release)"; exit 2; }
+[ -x "$RUNNET" ] || { echo "runnet binary not found at $RUNNET (cargo build --release)"; exit 2; }
 "$SING_BOX" version | head -1
 
 free_port() { python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])'; }
@@ -48,7 +48,7 @@ for entry in "${METHODS[@]}"; do
                   "method": "$method", "password": "$password" } ],
   "outbounds": [ { "type": "direct" } ] }
 JSON
-  cat > "$WORK/tv.yaml" <<YAML
+  cat > "$WORK/runnet.yaml" <<YAML
 version: 1
 general: { log-level: warn, mixed: { port: $MIXED_PORT } }
 nodes:
@@ -57,7 +57,7 @@ rules: [ "FINAL,sb" ]
 YAML
 
   "$SING_BOX" run -c "$WORK/sb.json" & SB_PID=$!
-  "$TV" run -c "$WORK/tv.yaml" & TV_PID=$!
+  "$RUNNET" run -c "$WORK/runnet.yaml" & RUNNET_PID=$!
   wait_port "$SS_PORT"; wait_port "$MIXED_PORT"
 
   for proxy in "socks5h://127.0.0.1:$MIXED_PORT" "http://127.0.0.1:$MIXED_PORT"; do
@@ -76,7 +76,7 @@ YAML
   else
     echo "FAIL  $method  udp"; fail=1
   fi
-  kill "$SB_PID" "$TV_PID" 2>/dev/null || true; wait "$SB_PID" "$TV_PID" 2>/dev/null || true
+  kill "$SB_PID" "$RUNNET_PID" 2>/dev/null || true; wait "$SB_PID" "$RUNNET_PID" 2>/dev/null || true
 done
 
 exit $fail

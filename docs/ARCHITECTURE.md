@@ -15,10 +15,10 @@
 └──────────────┬─────────────────────────────────────────┘
                │ 控制 API（兼容 Clash，127.0.0.1:9090；第三方面板也能用）
 ┌──────────────▼──── System Extension (apple/Tunnel) ────┐
-│  NEPacketTunnelProvider ──► tv-ffi (C ABI) ──► tv-runtime │
+│  NEPacketTunnelProvider ──► runnet-ffi (C ABI) ──► runnet-runtime │
 └─────────────────────────────────────────────────────────┘
 
-tv-core 内部
+runnet-core 内部
  Inbound    mixed：HTTP / SOCKS5（含 UDP ASSOCIATE）✅   TUN：ipstack 用户态栈 ✅
  DNS        UDP / TCP / DoT / DoH，按域名分流，缓存，hosts，Fake-IP，劫持 ✅
  Router     有序规则，首条命中 ✅；模式 rule / global / direct ✅
@@ -32,16 +32,16 @@ tv-core 内部
 
 | crate | 职责 |
 |---|---|
-| `tv-config` | YAML 配置模型、严格解析、规则解析、校验（重名、未知引用、组循环、DNS 上游、TUN 不能用 system DNS）、JSON Schema |
-| `tv-core` | `Address`、`Outbound` / `UdpSession` trait、DIRECT / REJECT、策略组、路由、Engine、DNS、TUN、mixed 入站、统计、控制 API、日志广播 |
-| `tv-proto-ss` | Shadowsocks 出站（TCP + UDP），自研实现：AEAD 与 AEAD-2022（含多用户身份头） |
-| `tv-proto-mieru` | mieru 出站（TCP 底层，TCP + UDP 转发），按公开协议文档与黑盒观察自研 |
-| `tv-runtime` | 用一份配置启动完整内核：节点、Engine、各入站、API。CLI 和 Network Extension 共用 |
-| `tv-ffi` | 给 Apple 外壳用的 C ABI（staticlib），头文件在 `apple/Core/tv_ffi.h` |
-| `tv-cli` | 可执行文件 `tv`：`run` / `check` / `schema`；以 root 运行时可以自己创建 TUN |
+| `runnet-config` | YAML 配置模型、严格解析、规则解析、校验（重名、未知引用、组循环、DNS 上游、TUN 不能用 system DNS）、JSON Schema |
+| `runnet-core` | `Address`、`Outbound` / `UdpSession` trait、DIRECT / REJECT、策略组、路由、Engine、DNS、TUN、mixed 入站、统计、控制 API、日志广播 |
+| `runnet-proto-ss` | Shadowsocks 出站（TCP + UDP），自研实现：AEAD 与 AEAD-2022（含多用户身份头） |
+| `runnet-proto-mieru` | mieru 出站（TCP 底层，TCP + UDP 转发），按公开协议文档与黑盒观察自研 |
+| `runnet-runtime` | 用一份配置启动完整内核：节点、Engine、各入站、API。CLI 和 Network Extension 共用 |
+| `runnet-ffi` | 给 Apple 外壳用的 C ABI（staticlib），头文件在 `apple/Core/runnet_ffi.h` |
+| `runnet-cli` | 可执行文件 `runnet`：`run` / `check` / `schema`；以 root 运行时可以自己创建 TUN |
 
-以后每个协议一个 crate：`tv-proto-hy2`、`tv-proto-anytls`、`tv-proto-vless`……
-core 不依赖任何协议 crate，由 `tv-runtime` 把「节点名 → Outbound」的映射交给 `Engine::build`。
+以后每个协议一个 crate：`runnet-proto-hy2`、`runnet-proto-anytls`、`runnet-proto-vless`……
+core 不依赖任何协议 crate，由 `runnet-runtime` 把「节点名 → Outbound」的映射交给 `Engine::build`。
 
 ## 核心抽象
 
@@ -89,8 +89,8 @@ Tailscale、REALITY（uTLS）和 Mieru 先用 Go 实现：
 ## macOS 运行方式
 
 - **App**：System Extension（NEPacketTunnelProvider），详见 [apple/README.md](../apple/README.md)
-- **CLI**：`sudo tv run`，直接创建 utun，用 `ifconfig` / `route` 配置；适合调试内核
-- 两种方式跑的是同一个 `tv-runtime`
+- **CLI**：`sudo runnet run`，直接创建 utun，用 `ifconfig` / `route` 配置；适合调试内核
+- 两种方式跑的是同一个 `runnet-runtime`
 
 ## 控制 API
 
@@ -115,7 +115,7 @@ Tailscale、REALITY（uTLS）和 Mieru 先用 Go 实现：
 
 ## 已知问题与修复记录
 
-- **已用自研 SS 实现替换 shadowsocks crate**（`crates/tv-proto-ss/src/{crypto,tcp,udp}.rs`），原因是该 crate 客户端的两个问题：
+- **已用自研 SS 实现替换 shadowsocks crate**（`crates/runnet-proto-ss/src/{crypto,tcp,udp}.rs`），原因是该 crate 客户端的两个问题：
   - 首包截断：头部和首段数据超过一个 AEAD 块上限时被截断，但仍报告全部写入；
   - 双向高负载下偶发卡死：同时双向传输时约 1%～2% 的连接最后几 KB 停在进程内存中不再被唤醒。对照实验（`tests/stall_hunt.rs`，每组 600 次）：crate 客户端对 crate 服务端 20 次，自研客户端对 crate 服务端 0 次，自研对自研 0 次，普通 TCP 中转 0 次，所以问题在 crate 的客户端一侧。
   - 自研实现的读路径只在底层 socket 返回 Pending 时才返回 Pending；写路径如实报告接受的字节数，由 flush 推送缓冲。性能与 crate 持平（`tests/bench.rs`，7 轮中位数）。

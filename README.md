@@ -1,4 +1,4 @@
-# testv
+# Runnet
 
 自研代理工具：对标 Surge 的使用体验，**内核自研**（Rust）。先做 macOS，各平台共用同一份配置，可以和 Surge / Clash / sing-box 的配置互相导入导出。
 
@@ -30,45 +30,45 @@
 ```bash
 cargo build --release
 cp config/example.yaml config.yaml          # 填入你的节点
-./target/release/tv check -c config.yaml
-sudo ./target/release/tv run -c config.yaml  # 有 tun 段：接管整机流量（需要 root）
+./target/release/runnet check -c config.yaml
+sudo ./target/release/runnet run -c config.yaml  # 有 tun 段：接管整机流量（需要 root）
 ```
 
 如果去掉配置里的 `tun:` 段，就不需要 root，只提供 `127.0.0.1:7890` 上的 HTTP / SOCKS5 代理：
 
 ```bash
-./target/release/tv run -c config.yaml
+./target/release/runnet run -c config.yaml
 curl -x socks5h://127.0.0.1:7890 https://ifconfig.me
 ```
 
 导入 Clash / Surge / sing-box 配置或订阅（详见 [docs/CONVERT.md](docs/CONVERT.md)）：
 
 ```bash
-./target/release/tv convert -i clash.yaml -o config.yaml                 # 整份转换
-./target/release/tv convert -i sub.txt --merge-into config.yaml -o config.yaml  # 只换节点、策略组和规则
-./target/release/tv convert -i config.yaml --to sing-box -o sing-box.json # 导出
+./target/release/runnet convert -i clash.yaml -o config.yaml                 # 整份转换
+./target/release/runnet convert -i sub.txt --merge-into config.yaml -o config.yaml  # 只换节点、策略组和规则
+./target/release/runnet convert -i config.yaml --to sing-box -o sing-box.json # 导出
 ```
 
-编辑器补全：先执行 `./target/release/tv schema > testv.schema.json`，再在 YAML 第一行写
-`# yaml-language-server: $schema=./testv.schema.json`。
+编辑器补全：先执行 `./target/release/runnet schema > runnet.schema.json`，再在 YAML 第一行写
+`# yaml-language-server: $schema=./runnet.schema.json`。
 
 ## 测试
 
 ```bash
 cargo test --workspace                                       # 单元测试 + 集成测试
-sudo -E cargo test -p tv-core --test tun_linux -- --ignored  # 真实 TUN 网卡端到端测试（Linux，需要 root）
+sudo -E cargo test -p runnet-core --test tun_linux -- --ignored  # 真实 TUN 网卡端到端测试（Linux，需要 root）
 SING_BOX=/path/to/sing-box scripts/interop/ss-singbox.sh     # 和 sing-box 服务端的互通测试（TCP + UDP）
 ```
 
 ## 目录
 
 ```
-crates/tv-config     配置模型、校验、JSON Schema
-crates/tv-core       路由引擎、DNS、TUN、入站、统计、控制 API
-crates/tv-proto-ss   Shadowsocks 出站
-crates/tv-runtime    用一份配置启动完整内核（CLI 和 App 共用）
-crates/tv-ffi        C ABI（给 macOS App 用的静态库）
-crates/tv-cli        命令行 `tv`
+crates/runnet-config     配置模型、校验、JSON Schema
+crates/runnet-core       路由引擎、DNS、TUN、入站、统计、控制 API
+crates/runnet-proto-ss   Shadowsocks 出站
+crates/runnet-runtime    用一份配置启动完整内核（CLI 和 App 共用）
+crates/runnet-ffi        C ABI（给 macOS App 用的静态库）
+crates/runnet-cli        命令行 `runnet`
 apple/               macOS 菜单栏 App + Network Extension
 scripts/             互通测试、Apple 构建脚本、许可证清单生成
 ```

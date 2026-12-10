@@ -1,23 +1,23 @@
 # 配置导入导出
 
-`tv convert` 在 testv、Clash / mihomo、Surge、sing-box 和分享链接之间互相转换。输入格式自动识别。**转换不了的内容一律输出警告**，不会悄悄丢掉。
+`runnet convert` 在 Runnet、Clash / mihomo、Surge、sing-box 和分享链接之间互相转换。输入格式自动识别。**转换不了的内容一律输出警告**，不会悄悄丢掉。
 
 ```bash
-tv convert -i clash.yaml -o config.yaml                  # 任意格式 → testv
-tv convert -i config.yaml --to clash -o clash.yaml       # testv → Clash / mihomo
-tv convert -i config.yaml --to surge -o surge.conf
-tv convert -i config.yaml --to sing-box -o sing-box.json
-tv convert -i config.yaml --to links                     # 每行一个分享链接
-curl -s "$SUB_URL" | tv convert --merge-into config.yaml -o config.yaml
+runnet convert -i clash.yaml -o config.yaml                  # 任意格式 → Runnet
+runnet convert -i config.yaml --to clash -o clash.yaml       # Runnet → Clash / mihomo
+runnet convert -i config.yaml --to surge -o surge.conf
+runnet convert -i config.yaml --to sing-box -o sing-box.json
+runnet convert -i config.yaml --to links                     # 每行一个分享链接
+curl -s "$SUB_URL" | runnet convert --merge-into config.yaml -o config.yaml
 ```
 
 `--merge-into`：只拿输入里的节点、策略组、规则和规则集，保留现有配置的其他部分（tun、dns、api、端口等）。适合导入订阅。macOS App 菜单里的「Import Config…」就是这个模式，旧文件会备份成 `config.yaml.bak`；「Export Config As」导出为其他格式。
 
-导入结果一定能通过 `tv check`。名字里的逗号会换成全角 `，`（规则行用逗号分隔），重名的会加编号。策略组里引用了被跳过的节点，会去掉这个成员；组变空了就删掉整个组，指向它的规则也一起删掉。
+导入结果一定能通过 `runnet check`。名字里的逗号会换成全角 `，`（规则行用逗号分隔），重名的会加编号。策略组里引用了被跳过的节点，会去掉这个成员；组变空了就删掉整个组，指向它的规则也一起删掉。
 
 ## 支持情况
 
-| | testv | Clash / mihomo | Surge | sing-box | 分享链接 |
+| | Runnet | Clash / mihomo | Surge | sing-box | 分享链接 |
 |---|---|---|---|---|---|
 | SS（AEAD、2022） | ✅ | ✅ | ✅ | ✅ | ✅ `ss://` |
 | SS 插件（obfs / v2ray-plugin） | ❌ | 跳过 | 跳过 | 跳过 | 跳过 |

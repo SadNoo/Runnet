@@ -1,11 +1,11 @@
-# testv 配置示例（schema version 1）
+# runnet 配置示例（schema version 1）
 #
-# 校验：  tv check -c config/example.yaml
-# 运行：  sudo tv run -c config/example.yaml     # 有 tun 段时需要 root
-#         tv run -c ...                          # 删掉 tun 段则只开 HTTP/SOCKS5 代理，不需要 root
-# 补全：  tv schema > testv.schema.json
+# 校验：  runnet check -c config/example.yaml
+# 运行：  sudo runnet run -c config/example.yaml     # 有 tun 段时需要 root
+#         runnet run -c ...                          # 删掉 tun 段则只开 HTTP/SOCKS5 代理，不需要 root
+# 补全：  runnet schema > runnet.schema.json
 #         VS Code 装 YAML 扩展后，在文件第一行写：
-#         # yaml-language-server: $schema=./testv.schema.json
+#         # yaml-language-server: $schema=./runnet.schema.json
 #
 # macOS App 第一次启动会把这个文件复制到 App Group 目录，菜单里「Edit Config…」打开的就是它。
 # 未知字段会直接报错，拼错的字段不会被悄悄忽略。
@@ -113,7 +113,7 @@ groups:
 # 规则集：本地文件或远程下载（经指定出站下载，缓存在数据目录，定时刷新）
 # behavior：classical（Surge/Clash 的一行一条 TYPE,VALUE）、domain（+.example.com）、ipcidr
 # sing-box 的二进制规则集（.srs）按文件内容自动识别，不用管 behavior；
-# 可以用 `tv rule-set 文件.srs` 看里面有什么（含逻辑规则等用不上的条目会被跳过）
+# 可以用 `runnet rule-set 文件.srs` 看里面有什么（含逻辑规则等用不上的条目会被跳过）
 rule-sets:
   # ads: { url: "https://example.com/reject.list", behavior: classical, interval: 86400, via: DIRECT }
   # geosite-cn: { url: "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-cn.srs" }

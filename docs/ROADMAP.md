@@ -25,14 +25,14 @@
 - [x] TUN：ipstack 用户态栈，DNS 劫持（UDP + TCP），真实网卡端到端测试
 - [x] Network Extension 外壳（`apple/`）：System Extension + 菜单栏 App
 - [x] 控制接口（兼容 Clash API）、连接列表、流量统计、延迟测试、模式切换、日志推送
-- [x] C ABI（`tv-ffi`）+ 共用启动逻辑（`tv-runtime`）
+- [x] C ABI（`runnet-ffi`）+ 共用启动逻辑（`runnet-runtime`）
 
 ## P1.5 体验补全
 
 - [x] url-test / fallback 组，定时延迟测试，连接失败时立刻切换
 - [x] GEOIP（MaxMind mmdb，内置 LAN）、RULE-SET（Surge list / Clash classical / domain / ipcidr，含 YAML payload），远程下载 + 缓存 + 定时刷新
 - [x] PROCESS-NAME / PROCESS-PATH（macOS 用 libproc、Linux 用 /proc 查找连接所属进程，只在用到进程规则时查找）
-- [x] sing-box 二进制规则集 `.srs`（v1–v4）直接当 RULE-SET 用；`tv rule-set FILE` 可把它转成文本
+- [x] sing-box 二进制规则集 `.srs`（v1–v4）直接当 RULE-SET 用；`runnet rule-set FILE` 可把它转成文本
 - [ ] mihomo 二进制规则集 `.mrs`
 - [x] TLS SNI / HTTP Host 嗅探（TUN 模式下直接连 IP 的流量也能按域名分流）
 - [x] 自研 SS AEAD / 2022 实现（TCP + UDP + 多用户身份头），替换 shadowsocks crate
@@ -57,7 +57,7 @@
 ## P3 生态
 
 - [ ] Tailscale 端点（libtailscale，支持 MagicDNS、exit node 作为节点、Headscale）
-- [x] 配置导入导出：Surge / Clash / sing-box / 分享链接（含 base64 订阅），不支持的项给出警告；`tv convert`、App 菜单导入导出（[说明](CONVERT.md)）
+- [x] 配置导入导出：Surge / Clash / sing-box / 分享链接（含 base64 订阅），不支持的项给出警告；`runnet convert`、App 菜单导入导出（[说明](CONVERT.md)）
 - [ ] 订阅：拉取、过滤、重命名、合并
 
 ## P4 高级功能

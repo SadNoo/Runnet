@@ -3,19 +3,19 @@ import Network
 import NetworkExtension
 import os
 
-/// Logs from the Rust core end up in Console.app (subsystem "testv").
-private let coreLog = Logger(subsystem: "testv", category: "core")
-private let tunnelLog = Logger(subsystem: "testv", category: "tunnel")
+/// Logs from the Rust core end up in Console.app (subsystem "runnet").
+private let coreLog = Logger(subsystem: "runnet", category: "core")
+private let tunnelLog = Logger(subsystem: "runnet", category: "tunnel")
 
 final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var instance: OpaquePointer?
     /// Tracks the physical interface; the core binds its own sockets to it so
     /// they never loop back into the tunnel.
     private let monitor = NWPathMonitor(prohibitedInterfaceTypes: [.other])
-    private let monitorQueue = DispatchQueue(label: "testv.path")
+    private let monitorQueue = DispatchQueue(label: "runnet.path")
 
     override func startTunnel(options: [String: NSObject]?, completionHandler: @escaping (Error?) -> Void) {
-        tv_set_log_callback({ _, level, message in
+        runnet_set_log_callback({ _, level, message in
             guard let message else { return }
             let text = String(cString: message)
             switch level {
@@ -27,7 +27,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         }, nil)
 
         // Rule sets / GeoIP downloads are cached next to the config.
-        tv_set_data_dir(AppGroup.container.path)
+        runnet_set_data_dir(AppGroup.container.path)
 
         let yaml: String
         do {
@@ -52,7 +52,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         monitor.pathUpdateHandler = { path in
             let name = path.availableInterfaces.first?.name
             tunnelLog.info("default interface: \(name ?? "none", privacy: .public)")
-            tv_set_interface(name)
+            runnet_set_interface(name)
         }
         monitor.start(queue: monitorQueue)
 
@@ -65,7 +65,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             let interface = self.monitor.currentPath.availableInterfaces.first?.name
             var buf = [CChar](repeating: 0, count: 4096)
             // -1: the core finds this provider's utun file descriptor itself.
-            guard let inst = tv_start(yaml, -1, interface, &buf, buf.count) else {
+            guard let inst = runnet_start(yaml, -1, interface, &buf, buf.count) else {
                 completionHandler(TunnelError(message: String(cString: buf)))
                 return
             }
@@ -77,7 +77,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
     override func stopTunnel(with reason: NEProviderStopReason, completionHandler: @escaping () -> Void) {
         monitor.cancel()
-        tv_stop(instance)
+        runnet_stop(instance)
         instance = nil
         tunnelLog.info("tunnel stopped (reason \(reason.rawValue))")
         completionHandler()

@@ -2,7 +2,7 @@
 #   brew install xcodegen
 #   cp Local.xcconfig.example Local.xcconfig   # set your team and bundle id
 #   xcodegen
-name: TestV
+name: Runnet
 options:
   deploymentTarget:
     macOS: "13.0"
@@ -16,14 +16,14 @@ settings:
     MACOSX_DEPLOYMENT_TARGET: "13.0"
     CODE_SIGN_STYLE: Automatic
     ENABLE_HARDENED_RUNTIME: YES
-    SWIFT_OBJC_BRIDGING_HEADER: Shared/TestV-Bridging-Header.h
+    SWIFT_OBJC_BRIDGING_HEADER: Shared/Runnet-Bridging-Header.h
     HEADER_SEARCH_PATHS: $(PROJECT_DIR)/Core
     LIBRARY_SEARCH_PATHS: $(PROJECT_DIR)/Core/lib
-    OTHER_LDFLAGS: -ltv_ffi
+    OTHER_LDFLAGS: -lrunnet_ffi
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
 targets:
-  TestVTunnel:
+  RunnetTunnel:
     type: system-extension
     platform: macOS
     sources:
@@ -31,8 +31,8 @@ targets:
       - Shared
     settings:
       base:
-        PRODUCT_NAME: TestVTunnel
-        PRODUCT_BUNDLE_IDENTIFIER: $(TV_BUNDLE_ID).tunnel
+        PRODUCT_NAME: RunnetTunnel
+        PRODUCT_BUNDLE_IDENTIFIER: $(RUNNET_BUNDLE_ID).tunnel
         INFOPLIST_FILE: Tunnel/Info.plist
         CODE_SIGN_ENTITLEMENTS: Tunnel/Tunnel.entitlements
     preBuildScripts:
@@ -40,8 +40,8 @@ targets:
         script: '"$PROJECT_DIR/../scripts/build-apple.sh"'
         basedOnDependencyAnalysis: false
         outputFiles:
-          - $(PROJECT_DIR)/Core/lib/libtv_ffi.a
-  TestV:
+          - $(PROJECT_DIR)/Core/lib/librunnet_ffi.a
+  Runnet:
     type: application
     platform: macOS
     sources:
@@ -51,12 +51,12 @@ targets:
         buildPhase: resources
     settings:
       base:
-        PRODUCT_NAME: TestV
-        PRODUCT_BUNDLE_IDENTIFIER: $(TV_BUNDLE_ID)
+        PRODUCT_NAME: Runnet
+        PRODUCT_BUNDLE_IDENTIFIER: $(RUNNET_BUNDLE_ID)
         INFOPLIST_FILE: App/Info.plist
         CODE_SIGN_ENTITLEMENTS: App/App.entitlements
     dependencies:
-      - target: TestVTunnel
+      - target: RunnetTunnel
         embed: true
         codeSign: true
         copy:

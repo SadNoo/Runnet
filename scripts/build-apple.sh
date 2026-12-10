@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Builds the Rust core (crates/tv-ffi) as a static library for macOS.
+# Builds the Rust core (crates/runnet-ffi) as a static library for macOS.
 # Run by Xcode before compiling (see apple/project.yml), or by hand.
 #
 #   scripts/build-apple.sh            # architectures from $ARCHS (Xcode) or both
-#   TV_PROFILE=debug scripts/build-apple.sh
+#   RUNNET_PROFILE=debug scripts/build-apple.sh
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -11,7 +11,7 @@ cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-13.0}"
 
-PROFILE="${TV_PROFILE:-release}"
+PROFILE="${RUNNET_PROFILE:-release}"
 FLAG=$([ "$PROFILE" = release ] && echo --release || true)
 ARCHS="${ARCHS:-arm64 x86_64}"
 
@@ -23,15 +23,15 @@ for arch in $ARCHS; do
     *) echo "unsupported arch $arch" >&2; exit 1 ;;
   esac
   rustup target add "$target" >/dev/null 2>&1 || true
-  cargo build -p tv-ffi $FLAG --target "$target"
-  libs+=("target/$target/$PROFILE/libtv_ffi.a")
+  cargo build -p runnet-ffi $FLAG --target "$target"
+  libs+=("target/$target/$PROFILE/librunnet_ffi.a")
 done
 
 out=apple/Core/lib
 mkdir -p "$out"
 if [ "${#libs[@]}" -gt 1 ]; then
-  lipo -create "${libs[@]}" -output "$out/libtv_ffi.a"
+  lipo -create "${libs[@]}" -output "$out/librunnet_ffi.a"
 else
-  cp "${libs[0]}" "$out/libtv_ffi.a"
+  cp "${libs[0]}" "$out/librunnet_ffi.a"
 fi
-echo "built $out/libtv_ffi.a ($ARCHS, $PROFILE)"
+echo "built $out/librunnet_ffi.a ($ARCHS, $PROFILE)"

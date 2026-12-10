@@ -1,6 +1,6 @@
 # Third-Party Notices / 第三方声明
 
-testv 本身以 MIT 许可证发布（见 [LICENSE](LICENSE)）。本文件列出项目**直接使用的开源代码**以及**设计和协议上参考过的项目**。
+Runnet 本身以 MIT 许可证发布（见 [LICENSE](LICENSE)）。本文件列出项目**直接使用的开源代码**以及**设计和协议上参考过的项目**。
 
 ## 1. 直接使用的库（会被编译进程序）
 
@@ -64,7 +64,7 @@ testv 本身以 MIT 许可证发布（见 [LICENSE](LICENSE)）。本文件列�
 | Clash / Surge 规则集格式 | RULE-SET 的 classical / domain / ipcidr 格式兼容 | — | 见 mihomo 与 Surge 文档 |
 | sing-box 二进制规则集（`.srs`） | 读取 `.srs` 文件。格式是用 `sing-box rule-set compile` 编译各种规则、对输出字节做黑盒分析得出的（容器头、zlib、规则项编号、域名 LOUDS 字典树、IP 区间集合），**没有阅读 sing-box 源代码**；sing-box 只在本地当编译工具运行，不分发 | GPL-3.0-or-later | https://sing-box.sagernet.org |
 | XNU `sys/proc_info.h` | macOS 进程查找（`proc_pidinfo` / `proc_pidfdinfo`）用到的结构体布局，按 Apple 公开头文件手算偏移，测试里用系统头文件的 `offsetof` 核对 | APSL-2.0 | https://github.com/apple-oss-distributions/xnu |
-| 配置导入导出（`tv-convert`） | Clash / mihomo、Surge、sing-box 的配置格式都只依据各自的**公开文档**和实际配置文件编写转换器，没有阅读它们的源代码；sing-box 导出结果在测试里交给 sing-box 本身检查 | — | https://wiki.metacubex.one · https://manual.nssurge.com · https://sing-box.sagernet.org |
+| 配置导入导出（`runnet-convert`） | Clash / mihomo、Surge、sing-box 的配置格式都只依据各自的**公开文档**和实际配置文件编写转换器，没有阅读它们的源代码；sing-box 导出结果在测试里交给 sing-box 本身检查 | — | https://wiki.metacubex.one · https://manual.nssurge.com · https://sing-box.sagernet.org |
 | 分享链接格式 | `ss://` 依据 SIP002；`vless://` 依据 XTLS 的 VMessAEAD / VLESS 分享链接提案；`hysteria2://` 依据 Hysteria 文档的 URI 格式；`anytls://` 依据 anytls-go 的 URI 文档 | — | https://shadowsocks.org/doc/sip002.html · https://github.com/XTLS/Xray-core/discussions/716 · https://v2.hysteria.network/docs/developers/URI-Scheme/ |
 
 ## 4. 运行时下载的数据（不随程序分发）

@@ -1780,6 +1780,226 @@ dependencies = [
 ]
 
 [[package]]
+name = "runnet-cli"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "ipnet",
+ "runnet-config",
+ "runnet-convert",
+ "runnet-core",
+ "runnet-runtime",
+ "serde_json",
+ "serde_yaml_ng",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "runnet-config"
+version = "0.1.0"
+dependencies = [
+ "ipnet",
+ "schemars",
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
+ "thiserror",
+]
+
+[[package]]
+name = "runnet-convert"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "ipnet",
+ "runnet-config",
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
+ "thiserror",
+]
+
+[[package]]
+name = "runnet-core"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "flate2",
+ "futures-util",
+ "hickory-proto",
+ "http",
+ "http-body-util",
+ "httparse",
+ "hyper",
+ "hyper-util",
+ "ipnet",
+ "ipstack",
+ "libc",
+ "maxminddb",
+ "rcgen",
+ "runnet-config",
+ "rustls",
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
+ "socket2",
+ "thiserror",
+ "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite",
+ "tracing",
+ "tracing-subscriber",
+ "webpki-roots",
+]
+
+[[package]]
+name = "runnet-ffi"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "ipnet",
+ "runnet-config",
+ "runnet-convert",
+ "runnet-core",
+ "runnet-runtime",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "runnet-interop"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "rand",
+ "rcgen",
+ "runnet-config",
+ "runnet-convert",
+ "runnet-core",
+ "runnet-proto-anytls",
+ "runnet-proto-hysteria2",
+ "runnet-proto-vless",
+ "rustls",
+ "serde_json",
+ "tokio",
+ "tokio-rustls",
+ "x25519-dalek",
+]
+
+[[package]]
+name = "runnet-proto-anytls"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "md-5",
+ "rand",
+ "runnet-config",
+ "runnet-core",
+ "sha2",
+ "tokio",
+ "tokio-rustls",
+ "tracing",
+]
+
+[[package]]
+name = "runnet-proto-hysteria2"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "blake2",
+ "bytes",
+ "h3",
+ "h3-quinn",
+ "http",
+ "quinn",
+ "quinn-proto",
+ "rand",
+ "runnet-config",
+ "runnet-core",
+ "rustls",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "runnet-proto-mieru"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "chacha20poly1305",
+ "pbkdf2",
+ "rand",
+ "runnet-config",
+ "runnet-core",
+ "sha2",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "runnet-proto-ss"
+version = "0.1.0"
+dependencies = [
+ "aes",
+ "async-trait",
+ "base64",
+ "blake3",
+ "bytes",
+ "chacha20poly1305",
+ "hkdf",
+ "md-5",
+ "rand",
+ "ring",
+ "runnet-config",
+ "runnet-core",
+ "sha1",
+ "shadowsocks",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "runnet-proto-vless"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "base64",
+ "ml-kem",
+ "rand",
+ "rcgen",
+ "ring",
+ "runnet-config",
+ "runnet-core",
+ "rustls",
+ "sha1",
+ "tokio",
+ "tracing",
+ "x25519-dalek",
+]
+
+[[package]]
+name = "runnet-runtime"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "runnet-config",
+ "runnet-core",
+ "runnet-proto-anytls",
+ "runnet-proto-hysteria2",
+ "runnet-proto-mieru",
+ "runnet-proto-ss",
+ "runnet-proto-vless",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "rustc-hash"
 version = "2.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2499,226 +2719,6 @@ dependencies = [
  "rand",
  "sha1",
  "thiserror",
-]
-
-[[package]]
-name = "tv-cli"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "clap",
- "ipnet",
- "serde_json",
- "serde_yaml_ng",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "tv-config",
- "tv-convert",
- "tv-core",
- "tv-runtime",
-]
-
-[[package]]
-name = "tv-config"
-version = "0.1.0"
-dependencies = [
- "ipnet",
- "schemars",
- "serde",
- "serde_json",
- "serde_yaml_ng",
- "thiserror",
-]
-
-[[package]]
-name = "tv-convert"
-version = "0.1.0"
-dependencies = [
- "base64",
- "ipnet",
- "serde",
- "serde_json",
- "serde_yaml_ng",
- "thiserror",
- "tv-config",
-]
-
-[[package]]
-name = "tv-core"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "bytes",
- "flate2",
- "futures-util",
- "hickory-proto",
- "http",
- "http-body-util",
- "httparse",
- "hyper",
- "hyper-util",
- "ipnet",
- "ipstack",
- "libc",
- "maxminddb",
- "rcgen",
- "rustls",
- "serde",
- "serde_json",
- "serde_yaml_ng",
- "socket2",
- "thiserror",
- "tokio",
- "tokio-rustls",
- "tokio-tungstenite",
- "tracing",
- "tracing-subscriber",
- "tv-config",
- "webpki-roots",
-]
-
-[[package]]
-name = "tv-ffi"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "ipnet",
- "serde_json",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "tv-config",
- "tv-convert",
- "tv-core",
- "tv-runtime",
-]
-
-[[package]]
-name = "tv-interop"
-version = "0.1.0"
-dependencies = [
- "base64",
- "rand",
- "rcgen",
- "rustls",
- "serde_json",
- "tokio",
- "tokio-rustls",
- "tv-config",
- "tv-convert",
- "tv-core",
- "tv-proto-anytls",
- "tv-proto-hysteria2",
- "tv-proto-vless",
- "x25519-dalek",
-]
-
-[[package]]
-name = "tv-proto-anytls"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "md-5",
- "rand",
- "sha2",
- "tokio",
- "tokio-rustls",
- "tracing",
- "tv-config",
- "tv-core",
-]
-
-[[package]]
-name = "tv-proto-hysteria2"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "blake2",
- "bytes",
- "h3",
- "h3-quinn",
- "http",
- "quinn",
- "quinn-proto",
- "rand",
- "rustls",
- "tokio",
- "tracing",
- "tv-config",
- "tv-core",
-]
-
-[[package]]
-name = "tv-proto-mieru"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "chacha20poly1305",
- "pbkdf2",
- "rand",
- "sha2",
- "tokio",
- "tracing",
- "tv-config",
- "tv-core",
-]
-
-[[package]]
-name = "tv-proto-ss"
-version = "0.1.0"
-dependencies = [
- "aes",
- "async-trait",
- "base64",
- "blake3",
- "bytes",
- "chacha20poly1305",
- "hkdf",
- "md-5",
- "rand",
- "ring",
- "sha1",
- "shadowsocks",
- "tokio",
- "tracing",
- "tv-config",
- "tv-core",
-]
-
-[[package]]
-name = "tv-proto-vless"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "base64",
- "ml-kem",
- "rand",
- "rcgen",
- "ring",
- "rustls",
- "sha1",
- "tokio",
- "tracing",
- "tv-config",
- "tv-core",
- "x25519-dalek",
-]
-
-[[package]]
-name = "tv-runtime"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "tokio",
- "tracing",
- "tv-config",
- "tv-core",
- "tv-proto-anytls",
- "tv-proto-hysteria2",
- "tv-proto-mieru",
- "tv-proto-ss",
- "tv-proto-vless",
 ]
 
 [[package]]

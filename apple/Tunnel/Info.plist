@@ -21,19 +21,19 @@
 	<key>LSMinimumSystemVersion</key>
 	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
 	<key>NSSystemExtensionUsageDescription</key>
-	<string>TestV routes network traffic through its proxy core.</string>
+	<string>Runnet routes network traffic through its proxy core.</string>
 	<key>NetworkExtension</key>
 	<dict>
 		<!-- Must be prefixed with an App Group the extension belongs to. -->
 		<key>NEMachServiceName</key>
-		<string>$(TV_APP_GROUP).tunnel</string>
+		<string>$(RUNNET_APP_GROUP).tunnel</string>
 		<key>NEProviderClasses</key>
 		<dict>
 			<key>com.apple.networkextension.packet-tunnel</key>
 			<string>$(PRODUCT_MODULE_NAME).PacketTunnelProvider</string>
 		</dict>
 	</dict>
-	<key>TVAppGroup</key>
-	<string>$(TV_APP_GROUP)</string>
+	<key>RunnetAppGroup</key>
+	<string>$(RUNNET_APP_GROUP)</string>
 </dict>
 </plist>

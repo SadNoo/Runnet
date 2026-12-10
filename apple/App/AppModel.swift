@@ -17,7 +17,7 @@ final class AppModel: NSObject, ObservableObject {
     private var trafficTask: Task<Void, Never>?
     private var refreshTask: Task<Void, Never>?
 
-    let extensionID = Bundle.main.object(forInfoDictionaryKey: "TVExtensionID") as? String ?? ""
+    let extensionID = Bundle.main.object(forInfoDictionaryKey: "RunnetExtensionID") as? String ?? ""
 
     var connected: Bool { status == .connected }
 
@@ -94,7 +94,7 @@ final class AppModel: NSObject, ObservableObject {
             return
         }
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = "testv-\(format).\(ext)"
+        panel.nameFieldStringValue = "runnet-\(format).\(ext)"
         NSApp.activate(ignoringOtherApps: true)
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
@@ -133,9 +133,9 @@ final class AppModel: NSObject, ObservableObject {
             let m = all.first ?? NETunnelProviderManager()
             let proto = (m.protocolConfiguration as? NETunnelProviderProtocol) ?? NETunnelProviderProtocol()
             proto.providerBundleIdentifier = extensionID
-            proto.serverAddress = "TestV"
+            proto.serverAddress = "Runnet"
             m.protocolConfiguration = proto
-            m.localizedDescription = "TestV"
+            m.localizedDescription = "Runnet"
             m.isEnabled = true
             try await m.saveToPreferences()
             try await m.loadFromPreferences() // required after saving, or the first start fails
@@ -304,7 +304,7 @@ extension AppModel: OSSystemExtensionRequestDelegate {
 
     nonisolated func requestNeedsUserApproval(_ request: OSSystemExtensionRequest) {
         Task { @MainActor in
-            self.message = "Allow the TestV extension in System Settings → Privacy & Security (or General → Login Items & Extensions)."
+            self.message = "Allow the Runnet extension in System Settings → Privacy & Security (or General → Login Items & Extensions)."
         }
     }
 
