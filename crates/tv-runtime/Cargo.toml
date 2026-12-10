@@ -13,3 +13,4 @@ tv-config = { version = "0.1.0", path = "../tv-config" }
 tv-core = { version = "0.1.0", path = "../tv-core" }
 tv-proto-mieru = { version = "0.1.0", path = "../tv-proto-mieru" }
 tv-proto-ss = { version = "0.1.0", path = "../tv-proto-ss" }
+tv-proto-vless = { version = "0.1.0", path = "../tv-proto-vless" }

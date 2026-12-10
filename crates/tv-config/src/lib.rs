@@ -240,6 +240,8 @@ pub enum Node {
     Ss(SsNode),
     /// mieru (TCP transport).
     Mieru(MieruNode),
+    /// VLESS over TLS (or plain TCP without `tls`).
+    Vless(VlessNode),
 }
 
 impl Node {
@@ -247,6 +249,7 @@ impl Node {
         match self {
             Node::Ss(n) => &n.name,
             Node::Mieru(n) => &n.name,
+            Node::Vless(n) => &n.name,
         }
     }
 
@@ -254,6 +257,7 @@ impl Node {
         match self {
             Node::Ss(n) => &n.server,
             Node::Mieru(n) => &n.server,
+            Node::Vless(n) => &n.server,
         }
     }
 }
@@ -271,6 +275,24 @@ pub struct MieruNode {
     #[serde(default = "default_mieru_transport")]
     pub transport: String,
     /// Relay UDP (SOCKS5 UDP associate inside a mieru session).
+    #[serde(default = "yes")]
+    pub udp: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub struct VlessNode {
+    pub name: String,
+    pub server: String,
+    pub port: u16,
+    /// UUID, or any string (mapped to a UUIDv5 like Xray does).
+    pub uuid: String,
+    /// Flow control; only the default (none) is supported for now.
+    #[serde(default)]
+    pub flow: Option<String>,
+    /// TLS settings. Omit for plain TCP (not recommended).
+    #[serde(default)]
+    pub tls: Option<TlsConfig>,
     #[serde(default = "yes")]
     pub udp: bool,
 }
@@ -294,6 +316,24 @@ pub struct SsNode {
     /// Relay UDP through this node. Set `false` if the server has UDP disabled.
     #[serde(default = "yes")]
     pub udp: bool,
+}
+
+/// TLS settings of a node (VLESS, AnyTLS, Hysteria2).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub struct TlsConfig {
+    /// Server name for SNI and certificate checks (default: the server address).
+    #[serde(default)]
+    pub sni: Option<String>,
+    /// ALPN protocols, e.g. `[h2, http/1.1]`.
+    #[serde(default)]
+    pub alpn: Vec<String>,
+    /// Skip certificate verification (self-signed servers). Insecure.
+    #[serde(default)]
+    pub insecure: bool,
+    /// Extra trusted CA certificate (PEM file path).
+    #[serde(default)]
+    pub ca: Option<String>,
 }
 
 /// A policy group. It behaves like an outbound and can be used in rules.
@@ -404,6 +444,14 @@ impl Config {
         for node in &self.nodes {
             if node.server().is_empty() {
                 return Err(ConfigError::Node { name: node.name().into(), reason: "server is empty".into() });
+            }
+            if let Node::Vless(v) = node
+                && v.flow.as_deref().is_some_and(|f| !f.is_empty())
+            {
+                return Err(ConfigError::Node {
+                    name: v.name.clone(),
+                    reason: format!("vless flow `{}` is not supported yet", v.flow.as_deref().unwrap_or_default()),
+                });
             }
             if let Node::Mieru(m) = node {
                 if !m.transport.eq_ignore_ascii_case("tcp") {

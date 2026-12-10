@@ -20,6 +20,7 @@ pub mod router;
 pub mod ruleset;
 pub mod sniff;
 pub mod stats;
+pub mod tls;
 #[cfg(unix)]
 pub mod tun;
 pub mod udp;
