@@ -6,6 +6,7 @@
 //! prefixed with a 2-byte big-endian length, both directions.
 
 pub mod reality;
+pub mod vision;
 
 use std::io;
 use std::net::SocketAddr;
@@ -23,6 +24,7 @@ use tv_core::{Address, BoxStream, BoxUdp, Dns, Outbound, ProxyStream, UdpSession
 
 const CMD_TCP: u8 = 1;
 const CMD_UDP: u8 = 2;
+const CMD_MUX: u8 = 3;
 
 /// Parses a UUID; other strings map to UUIDv5(nil namespace, string) as in Xray.
 pub fn parse_uuid(s: &str) -> [u8; 16] {
@@ -45,11 +47,26 @@ pub fn parse_uuid(s: &str) -> [u8; 16] {
 }
 
 pub fn encode_request(uuid: &[u8; 16], cmd: u8, target: &Address) -> Vec<u8> {
-    let mut b = Vec::with_capacity(16 + 4 + 260);
+    encode_request_with(uuid, &[], cmd, Some(target))
+}
+
+/// Request header with protobuf `addons` (may be empty); `target` is None
+/// for the Mux command.
+pub fn encode_request_with(uuid: &[u8; 16], addons: &[u8], cmd: u8, target: Option<&Address>) -> Vec<u8> {
+    let mut b = Vec::with_capacity(16 + 4 + addons.len() + 260);
     b.push(0);
     b.extend_from_slice(uuid);
-    b.push(0); // no addons
+    b.push(addons.len() as u8);
+    b.extend_from_slice(addons);
     b.push(cmd);
+    if let Some(t) = target {
+        put_addr_port(t, &mut b);
+    }
+    b
+}
+
+/// VLESS / Mux address: port, then type (1 IPv4, 2 domain, 3 IPv6) and address.
+pub fn put_addr_port(target: &Address, b: &mut Vec<u8>) {
     b.extend_from_slice(&target.port().to_be_bytes());
     match target {
         Address::Ip(SocketAddr::V4(a)) => {
@@ -67,7 +84,27 @@ pub fn encode_request(uuid: &[u8; 16], cmd: u8, target: &Address) -> Vec<u8> {
             b.extend_from_slice(&a.ip().octets());
         }
     }
-    b
+}
+
+/// Parses a VLESS / Mux address (port first); returns it and the bytes used.
+pub fn parse_addr_port(b: &[u8]) -> Option<(Address, usize)> {
+    let port = u16::from_be_bytes([*b.first()?, *b.get(1)?]);
+    match *b.get(2)? {
+        1 => {
+            let ip: [u8; 4] = b.get(3..7)?.try_into().ok()?;
+            Some((Address::Ip(SocketAddr::new(ip.into(), port)), 7))
+        }
+        2 => {
+            let l = *b.get(3)? as usize;
+            let h = std::str::from_utf8(b.get(4..4 + l)?).ok()?;
+            Some((Address::domain(h, port), 4 + l))
+        }
+        3 => {
+            let ip: [u8; 16] = b.get(3..19)?.try_into().ok()?;
+            Some((Address::Ip(SocketAddr::new(ip.into(), port)), 19))
+        }
+        _ => None,
+    }
 }
 
 /// Strips the response header (version, addons) before handing out data.
@@ -154,8 +191,15 @@ pub struct VlessOutbound {
     server: Address,
     uuid: [u8; 16],
     tls: Security,
+    /// xtls-rprx-vision (REALITY only); `udp443` allows UDP to port 443.
+    vision: Option<VisionFlow>,
     udp: bool,
     dns: Arc<Dns>,
+}
+
+#[derive(Clone, Copy)]
+struct VisionFlow {
+    udp443: bool,
 }
 
 impl VlessOutbound {
@@ -168,11 +212,22 @@ impl VlessOutbound {
             (None, Some(t)) => Security::Tls(TlsClient::new(t, &node.server, &[])?),
             (None, None) => Security::None,
         };
+        let vision = match node.flow.as_deref().unwrap_or_default() {
+            "" => None,
+            f @ ("xtls-rprx-vision" | "xtls-rprx-vision-udp443") => {
+                if !matches!(tls, Security::Reality(_)) {
+                    return Err(io::Error::new(io::ErrorKind::InvalidInput, "vless: vision needs reality"));
+                }
+                Some(VisionFlow { udp443: f.ends_with("udp443") })
+            }
+            f => return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("vless: unknown flow `{f}`"))),
+        };
         Ok(Self {
             name: node.name.clone(),
             server: Address::domain(&node.server, node.port),
             uuid: parse_uuid(&node.uuid),
             tls,
+            vision,
             udp: node.udp,
             dns,
         })
@@ -190,6 +245,15 @@ impl VlessOutbound {
         stream.flush().await?;
         Ok(VlessStream::new(stream))
     }
+
+    /// Vision: REALITY connection whose request goes out padded.
+    async fn open_vision(&self, cmd: u8, target: Option<&Address>) -> io::Result<vision::VisionStream> {
+        let Security::Reality(r) = &self.tls else { unreachable!("checked in new") };
+        let tcp = tv_core::outbound::dial(&self.dns, &self.server).await?;
+        let tls = r.connect(tcp).await?;
+        let header = encode_request_with(&self.uuid, &vision::addons(), cmd, target);
+        Ok(vision::VisionStream::new(tls, self.uuid, header))
+    }
 }
 
 #[async_trait]
@@ -203,12 +267,25 @@ impl Outbound for VlessOutbound {
     }
 
     async fn connect_tcp(&self, target: &Address) -> io::Result<BoxStream> {
+        if self.vision.is_some() {
+            return Ok(Box::new(self.open_vision(CMD_TCP, Some(target)).await?));
+        }
         Ok(Box::new(self.open(CMD_TCP, target).await?))
     }
 
     async fn connect_udp(&self, target: &Address) -> io::Result<BoxUdp> {
         if !self.udp {
             return Err(tv_core::udp::unsupported(&self.name));
+        }
+        if let Some(v) = self.vision {
+            if target.port() == 443 && !v.udp443 {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "vless vision: UDP/443 is blocked (use flow xtls-rprx-vision-udp443)",
+                ));
+            }
+            let s = self.open_vision(CMD_MUX, None).await?;
+            return Ok(Arc::new(vision::XudpSession::new(s, target)));
         }
         let s = self.open(CMD_UDP, target).await?;
         let (r, w) = tokio::io::split(s);

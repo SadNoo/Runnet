@@ -127,27 +127,36 @@ async fn camouflage_target(dir: &std::path::Path) -> u16 {
     port
 }
 
-fn reality_node(port: u16, public_key: &str, short_id: &str) -> VlessNode {
+fn reality_node(port: u16, public_key: &str, short_id: &str, flow: Option<&str>) -> VlessNode {
     VlessNode {
         name: "r".into(),
         server: "127.0.0.1".into(),
         port,
         uuid: UUID.into(),
-        flow: None,
+        flow: flow.map(Into::into),
         tls: Some(TlsConfig { sni: Some("test.local".into()), ..Default::default() }),
         reality: Some(tv_config::RealityConfig { public_key: public_key.into(), short_id: short_id.into() }),
         udp: true,
     }
 }
 
-async fn run_reality_checks(port: u16, public_key: &str) {
-    let ob = VlessOutbound::new(&reality_node(port, public_key, SHORT_ID), dns()).unwrap();
+async fn run_reality_checks(port: u16, public_key: &str, flow: Option<&str>, dir: &std::path::Path) {
+    let ob = VlessOutbound::new(&reality_node(port, public_key, SHORT_ID, flow), dns()).unwrap();
     check_tcp_echo(&ob, tcp_echo().await).await;
     check_server_first(&ob, banner_server().await).await;
     check_udp_echo(&ob, udp_echo().await, &[1, 600, 1400, 8000]).await;
+    // Inner TLS: 1.3 takes Vision's direct path, 1.2 ends padding only.
+    let (echo13, ca) = tls_echo(dir, true).await;
+    check_tls_echo(&ob, echo13, &ca).await;
+    let (echo12, ca) = tls_echo(dir, false).await;
+    check_tls_echo(&ob, echo12, &ca).await;
+    if flow.is_some() {
+        let r = tv_core::Outbound::connect_udp(&ob, &tv_core::Address::Domain("example.com".into(), 443)).await;
+        assert_eq!(r.err().expect("udp/443 must be refused").kind(), std::io::ErrorKind::PermissionDenied);
+    }
     // Wrong short id or key: the server hands us to the real site, whose
     // certificate must be refused.
-    for bad in [reality_node(port, public_key, "ffff"), reality_node(port, &reality_keys().1, SHORT_ID)] {
+    for bad in [reality_node(port, public_key, "ffff", flow), reality_node(port, &reality_keys().1, SHORT_ID, flow)] {
         let ob = VlessOutbound::new(&bad, dns()).unwrap();
         let r = tv_core::Outbound::connect_tcp(&ob, &tv_core::Address::Ip(tcp_echo().await)).await;
         let err = r.err().expect("bad credentials must fail");
@@ -155,11 +164,88 @@ async fn run_reality_checks(port: u16, public_key: &str) {
     }
 }
 
+/// TLS echo server for test.local (TLS 1.3 or 1.2 only); returns its
+/// address and the certificate to trust.
+async fn tls_echo(
+    dir: &std::path::Path,
+    tls13: bool,
+) -> (std::net::SocketAddr, rustls::pki_types::CertificateDer<'static>) {
+    use rustls::pki_types::pem::PemObject;
+    use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+    let sub = dir.join(format!("tls-echo-{tls13}"));
+    std::fs::create_dir_all(&sub).unwrap();
+    let (cert, key) = cert(&sub);
+    let c = CertificateDer::from_pem_file(&cert).unwrap();
+    let key = PrivateKeyDer::from_pem_file(&key).unwrap();
+    let provider = std::sync::Arc::new(rustls::crypto::ring::default_provider());
+    let version: &'static rustls::SupportedProtocolVersion =
+        if tls13 { &rustls::version::TLS13 } else { &rustls::version::TLS12 };
+    let cfg = rustls::ServerConfig::builder_with_provider(provider)
+        .with_protocol_versions(&[version])
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(vec![c.clone()], key)
+        .unwrap();
+    let acceptor = tokio_rustls::TlsAcceptor::from(std::sync::Arc::new(cfg));
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = l.local_addr().unwrap();
+    tokio::spawn(async move {
+        loop {
+            let Ok((s, _)) = l.accept().await else { break };
+            let a = acceptor.clone();
+            tokio::spawn(async move {
+                if let Ok(t) = a.accept(s).await {
+                    let (mut r, mut w) = tokio::io::split(t);
+                    let _ = tokio::io::copy(&mut r, &mut w).await;
+                }
+            });
+        }
+    });
+    (addr, c)
+}
+
+/// TLS handshake through the proxy, then a 1 MB echo in both directions.
+async fn check_tls_echo(
+    ob: &VlessOutbound,
+    echo: std::net::SocketAddr,
+    ca: &rustls::pki_types::CertificateDer<'static>,
+) {
+    use std::time::Duration;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut roots = rustls::RootCertStore::empty();
+    roots.add(ca.clone()).unwrap();
+    let provider = std::sync::Arc::new(rustls::crypto::ring::default_provider());
+    let cfg = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    let connector = tokio_rustls::TlsConnector::from(std::sync::Arc::new(cfg));
+    let s = tv_core::Outbound::connect_tcp(ob, &tv_core::Address::Ip(echo)).await.expect("connect");
+    let name = rustls::pki_types::ServerName::try_from("test.local").unwrap();
+    let t = tokio::time::timeout(Duration::from_secs(10), connector.connect(name, s))
+        .await
+        .expect("inner tls handshake timed out")
+        .expect("inner tls handshake");
+    let payload: Vec<u8> = (0..1_000_000u32).map(|i| (i * 13 % 251) as u8).collect();
+    let (mut r, mut w) = tokio::io::split(t);
+    let p = payload.clone();
+    let writer = tokio::spawn(async move {
+        w.write_all(&p).await.unwrap();
+        w.flush().await.unwrap();
+        w
+    });
+    let mut got = vec![0u8; payload.len()];
+    tokio::time::timeout(Duration::from_secs(20), r.read_exact(&mut got)).await.expect("tls echo timed out").unwrap();
+    assert!(got == payload, "tls echo mismatch");
+    drop(writer.await.unwrap());
+}
+
 /// `go_target`: borrow the handshake of a TLS inbound on the same Go
 /// server (supports X25519MLKEM768) instead of the rustls site (X25519).
-async fn xray_reality(go_target: bool) {
+async fn xray_reality(go_target: bool, flow: Option<&str>) {
     let Some(bin) = bin("XRAY_BIN") else { return };
-    let dir = workdir(&format!("vless-xray-reality-{go_target}"));
+    let dir = workdir(&format!("vless-xray-reality-{go_target}-{}", flow.is_some()));
     let (private, public) = reality_keys();
     let port = free_port();
     let mut inbounds = vec![];
@@ -178,7 +264,7 @@ async fn xray_reality(go_target: bool) {
     };
     inbounds.push(json!({
         "listen": "127.0.0.1", "port": port, "protocol": "vless",
-        "settings": { "clients": [{ "id": UUID }], "decryption": "none" },
+        "settings": { "clients": [{ "id": UUID, "flow": flow.unwrap_or_default() }], "decryption": "none" },
         "streamSettings": { "network": "tcp", "security": "reality",
             "realitySettings": {
                 "target": format!("127.0.0.1:{target}"),
@@ -198,22 +284,22 @@ async fn xray_reality(go_target: bool) {
     });
     std::fs::write(dir.join("config.json"), cfg.to_string()).unwrap();
     let _peer = start(&bin, &["run", "-c", "config.json"], &dir, port, false).await;
-    run_reality_checks(port, &public).await;
+    run_reality_checks(port, &public, flow, &dir).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn xray_reality_x25519() {
-    xray_reality(false).await;
+    xray_reality(false, None).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn xray_reality_mlkem() {
-    xray_reality(true).await;
+    xray_reality(true, None).await;
 }
 
-async fn sing_box_reality(go_target: bool) {
+async fn sing_box_reality(go_target: bool, flow: Option<&str>) {
     let Some(bin) = bin("SING_BOX_BIN") else { return };
-    let dir = workdir(&format!("vless-singbox-reality-{go_target}"));
+    let dir = workdir(&format!("vless-singbox-reality-{go_target}-{}", flow.is_some()));
     let (private, public) = reality_keys();
     let port = free_port();
     let mut inbounds = vec![];
@@ -231,7 +317,7 @@ async fn sing_box_reality(go_target: bool) {
     };
     inbounds.push(json!({
         "type": "vless", "listen": "127.0.0.1", "listen_port": port,
-        "users": [{ "uuid": UUID }],
+        "users": [{ "uuid": UUID, "flow": flow.unwrap_or_default() }],
         "tls": { "enabled": true, "server_name": "test.local",
             "reality": { "enabled": true,
                 "handshake": { "server": "127.0.0.1", "server_port": target },
@@ -240,15 +326,27 @@ async fn sing_box_reality(go_target: bool) {
     let cfg = json!({ "log": { "level": "warn" }, "inbounds": inbounds, "outbounds": [{ "type": "direct" }] });
     std::fs::write(dir.join("config.json"), cfg.to_string()).unwrap();
     let _peer = start(&bin, &["run", "-c", "config.json"], &dir, port, false).await;
-    run_reality_checks(port, &public).await;
+    run_reality_checks(port, &public, flow, &dir).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn sing_box_reality_x25519() {
-    sing_box_reality(false).await;
+    sing_box_reality(false, None).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn sing_box_reality_mlkem() {
-    sing_box_reality(true).await;
+    sing_box_reality(true, None).await;
+}
+
+const VISION: Option<&str> = Some("xtls-rprx-vision");
+
+#[tokio::test(flavor = "multi_thread")]
+async fn xray_vision() {
+    xray_reality(true, VISION).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sing_box_vision() {
+    sing_box_reality(true, VISION).await;
 }

@@ -295,7 +295,8 @@ pub struct VlessNode {
     pub port: u16,
     /// UUID, or any string (mapped to a UUIDv5 like Xray does).
     pub uuid: String,
-    /// Flow control; only the default (none) is supported for now.
+    /// Flow control: empty, `xtls-rprx-vision` or `xtls-rprx-vision-udp443`
+    /// (Vision needs `reality`).
     #[serde(default)]
     pub flow: Option<String>,
     /// TLS settings. Omit for plain TCP (not recommended).
@@ -513,13 +514,23 @@ impl Config {
             if node.server().is_empty() {
                 return Err(ConfigError::Node { name: node.name().into(), reason: "server is empty".into() });
             }
-            if let Node::Vless(v) = node
-                && v.flow.as_deref().is_some_and(|f| !f.is_empty())
-            {
-                return Err(ConfigError::Node {
-                    name: v.name.clone(),
-                    reason: format!("vless flow `{}` is not supported yet", v.flow.as_deref().unwrap_or_default()),
-                });
+            if let Node::Vless(v) = node {
+                match v.flow.as_deref().unwrap_or_default() {
+                    "" => {}
+                    "xtls-rprx-vision" | "xtls-rprx-vision-udp443" if v.reality.is_some() => {}
+                    "xtls-rprx-vision" | "xtls-rprx-vision-udp443" => {
+                        return Err(ConfigError::Node {
+                            name: v.name.clone(),
+                            reason: "vless flow xtls-rprx-vision currently needs `reality`".into(),
+                        });
+                    }
+                    f => {
+                        return Err(ConfigError::Node {
+                            name: v.name.clone(),
+                            reason: format!("vless flow `{f}` is not supported"),
+                        });
+                    }
+                }
             }
             if let Node::Vless(v) = node
                 && let Some(r) = &v.reality
@@ -800,6 +811,22 @@ rules:
         let yaml = SAMPLE.replace("nodes:\n", &format!("nodes:\n{extra}"));
         let v = Config::from_yaml(&yaml).unwrap();
         assert_eq!(v.config.nodes.len(), 5);
+    }
+
+    #[test]
+    fn vision_flow_needs_reality() {
+        let node = |extra: &str| {
+            let n = format!(
+                "  - {{ name: v, type: vless, server: a.com, port: 443, uuid: b831381d-6324-4d53-ad4f-8cda48b30811, flow: xtls-rprx-vision{extra} }}\n"
+            );
+            SAMPLE.replace("nodes:\n", &format!("nodes:\n{n}"))
+        };
+        let reality = ", reality: { public-key: jNXHt1yRo0vDuchQlIP6Z0ZvjT3KtzVI-T4E7RoLJS0, short-id: ab }";
+        assert!(Config::from_yaml(&node(reality)).is_ok());
+        assert!(matches!(Config::from_yaml(&node("")), Err(ConfigError::Node { .. })));
+        assert!(matches!(Config::from_yaml(&node(", tls: {}")), Err(ConfigError::Node { .. })));
+        let unknown = node(reality).replace("xtls-rprx-vision", "xtls-rprx-direct");
+        assert!(matches!(Config::from_yaml(&unknown), Err(ConfigError::Node { .. })));
     }
 
     #[test]

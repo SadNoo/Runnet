@@ -84,11 +84,12 @@ nodes:
   # mieru（底层 TCP；UDP 通过会话内的 SOCKS5 UDP associate 转发）
   # - { name: tw-mieru, type: mieru, server: tw.example.com, port: 2999, username: alice, password: "my-password" }
 
-  # VLESS + TLS（暂不支持 flow，如 xtls-rprx-vision）。tls 可省略 = 明文；sni 默认 = server
+  # VLESS + TLS（普通 TLS 下不支持 flow；Vision 目前只能配合 REALITY）。tls 可省略 = 明文；sni 默认 = server
   # - { name: us-vless, type: vless, server: us.example.com, port: 443, uuid: b831381d-6324-4d53-ad4f-8cda48b30811, tls: { alpn: [h2, http/1.1] } }
   # VLESS + REALITY：public-key 是服务端 `xray x25519` 输出的公钥，short-id 是服务端 shortIds 之一；
   # tls.sni 填服务端 serverNames 里的域名（即伪装的网站）。握手模仿 Chrome 的 ClientHello
-  # - { name: us-reality, type: vless, server: 203.0.113.20, port: 443, uuid: b831381d-6324-4d53-ad4f-8cda48b30811, tls: { sni: www.example.com }, reality: { public-key: jNXHt1yRo0vDuchQlIP6Z0ZvjT3KtzVI-T4E7RoLJS0, short-id: 0123abcd } }
+  # flow 可省略；填 xtls-rprx-vision 即 Vision（UDP 走 XUDP，默认拒绝 UDP/443；要放行就填 xtls-rprx-vision-udp443）
+  # - { name: us-reality, type: vless, server: 203.0.113.20, port: 443, uuid: b831381d-6324-4d53-ad4f-8cda48b30811, flow: xtls-rprx-vision, tls: { sni: www.example.com }, reality: { public-key: jNXHt1yRo0vDuchQlIP6Z0ZvjT3KtzVI-T4E7RoLJS0, short-id: 0123abcd } }
 
   # AnyTLS：一条 TLS 连接复用给后续连接（空闲 idle-session-timeout 秒后关闭）；UDP 走 udp-over-tcp v2
   # tls 选项：sni / alpn / insecure（不校验证书）/ ca（自签 CA 的 PEM 路径）

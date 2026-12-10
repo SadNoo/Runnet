@@ -50,7 +50,7 @@ testv 本身以 MIT 许可证发布（见 [LICENSE](LICENSE)）。本文件列�
 | mihomo (Clash.Meta) | Clash 配置格式、规则语法、Clash 控制 API | GPL-3.0 | https://github.com/MetaCubeX/mihomo |
 | Clash (原版) | 配置格式、策略组概念 | GPL-3.0 | https://github.com/Dreamacro/clash（已归档） |
 | Surge | 规则行语法（`TYPE,VALUE,POLICY`）、功能设计参考；仅做配置格式兼容 | 闭源商业软件 | https://nssurge.com |
-| Xray-core | VLESS 请求格式、UUID 映射（非标准 id 用 UUIDv5）行为参考；**REALITY 客户端**：参考了 `transport/internet/reality/reality.go` 中会话 ID 的构造、认证密钥推导（X25519 + HKDF-SHA256 + AES-GCM）和临时证书的 HMAC-SHA512 校验方式，代码为自行编写（底层 TLS 1.3 客户端也是自写）；**也用作 VLESS / REALITY 互通测试的服务端**（单独下载或编译运行，不分发）；Vision 规划中 | MPL-2.0 | https://github.com/XTLS/Xray-core |
+| Xray-core | VLESS 请求格式、UUID 映射（非标准 id 用 UUIDv5）行为参考；**REALITY 客户端**：参考了 `transport/internet/reality/reality.go` 中会话 ID 的构造、认证密钥推导（X25519 + HKDF-SHA256 + AES-GCM）和临时证书的 HMAC-SHA512 校验方式，代码为自行编写（底层 TLS 1.3 客户端也是自写）；**Vision（xtls-rprx-vision）**：参考了 `proxy/proxy.go` 的填充块格式、TLS 流量识别和切换直连的时机，以及 XUDP（`common/xudp`、`common/mux` 的帧格式），代码为自行编写；**也用作 VLESS / REALITY / Vision 互通测试的服务端**（单独下载或编译运行，不分发） | MPL-2.0 | https://github.com/XTLS/Xray-core |
 | RFC 8446 / RFC 8448 / FIPS 203 | TLS 1.3（REALITY 用的自写客户端）、其测试向量、ML-KEM 规范 | — | https://www.rfc-editor.org |
 | anytls-go (anytls/anytls-go) | **AnyTLS 协议**：只依据其公开协议文档 `docs/protocol.md`（认证包、帧格式、padding scheme、会话复用、v2 命令）。该仓库没有许可证文件，因此**没有阅读或使用其源代码** | 未声明 | https://github.com/anytls/anytls-go |
 | sing-box UDP-over-TCP v2 | AnyTLS 的 UDP 转发格式（`sp.v2.udp-over-tcp.arpa` + 长度前缀包），依据公开的协议说明实现；sing-box 的 anytls / vless 服务端用作互通测试对端 | GPL-3.0-or-later | https://sing-box.sagernet.org |

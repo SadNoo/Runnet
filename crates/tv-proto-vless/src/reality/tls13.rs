@@ -237,9 +237,24 @@ pub struct TlsStream {
     wpos: usize,
     eof: bool,
     closed: bool,
+    /// After an XTLS Vision "direct" switch: bypass the record layer.
+    raw_read: bool,
+    raw_write: bool,
 }
 
 impl TlsStream {
+    /// From now on, reads return the bytes after the current record as
+    /// they are on the wire (decrypted-but-unread data still comes first).
+    pub fn set_raw_read(&mut self) {
+        self.raw_read = true;
+    }
+
+    /// From now on, writes go to the socket unencrypted (after the records
+    /// already queued), and shutdown sends no close_notify.
+    pub fn set_raw_write(&mut self) {
+        self.raw_write = true;
+    }
+
     pub fn new(io: TcpStream, read: Keys, write: Keys, leftover: Vec<u8>) -> Self {
         Self {
             io,
@@ -253,6 +268,8 @@ impl TlsStream {
             wpos: 0,
             eof: false,
             closed: false,
+            raw_read: false,
+            raw_write: false,
         }
     }
 
@@ -319,6 +336,15 @@ impl AsyncRead for TlsStream {
             if this.eof {
                 return Poll::Ready(Ok(()));
             }
+            if this.raw_read {
+                if !this.rbuf.is_empty() {
+                    let n = this.rbuf.len().min(out.remaining());
+                    out.put_slice(&this.rbuf[..n]);
+                    this.rbuf.drain(..n);
+                    return Poll::Ready(Ok(()));
+                }
+                return Pin::new(&mut this.io).poll_read(cx, out);
+            }
             // A whole record buffered?
             if this.rbuf.len() >= 5 {
                 let len = u16::from_be_bytes([this.rbuf[3], this.rbuf[4]]) as usize;
@@ -379,6 +405,9 @@ impl AsyncWrite for TlsStream {
         if buf.is_empty() {
             return Poll::Ready(Ok(0));
         }
+        if this.raw_write {
+            return Pin::new(&mut this.io).poll_write(cx, buf);
+        }
         let n = buf.len().min(4 * MAX_PLAINTEXT);
         for chunk in buf[..n].chunks(MAX_PLAINTEXT) {
             let mut wb = std::mem::take(&mut this.wbuf);
@@ -403,6 +432,9 @@ impl AsyncWrite for TlsStream {
         if !this.closed {
             this.closed = true;
             ready!(this.poll_drain(cx))?;
+            if this.raw_write {
+                return Pin::new(&mut this.io).poll_shutdown(cx);
+            }
             let mut wb = std::mem::take(&mut this.wbuf);
             this.write.seal(CT_ALERT, &[1, 0], &mut wb); // close_notify
             this.wbuf = wb;
