@@ -47,7 +47,8 @@
   - [x] AnyTLS（会话复用、padding scheme、服务端更新 scheme、UDP over TCP v2），与 sing-box 互通测试
   - [x] VLESS + TLS（TCP + UDP），与 sing-box、Xray 互通测试
   - [ ] VLESS REALITY + Vision
-  - [ ] Hysteria2（quinn、Brutal 拥塞控制、Salamander 混淆、端口跳跃）
+  - [x] Hysteria2（quinn、HTTP/3 认证、TCP + UDP 分片、Brutal / BBR、Salamander 混淆），与官方服务端、sing-box 互通测试
+  - [ ] Hysteria2 端口跳跃
 
 ## P3 生态
 

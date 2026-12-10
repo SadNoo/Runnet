@@ -14,4 +14,5 @@ tokio = { version = "1.54.1", features = ["full"] }
 tv-config = { path = "../tv-config" }
 tv-core = { path = "../tv-core" }
 tv-proto-anytls = { path = "../tv-proto-anytls" }
+tv-proto-hysteria2 = { path = "../tv-proto-hysteria2" }
 tv-proto-vless = { path = "../tv-proto-vless" }

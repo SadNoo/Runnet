@@ -244,6 +244,8 @@ pub enum Node {
     Vless(VlessNode),
     /// AnyTLS (TLS with padding and session reuse).
     Anytls(AnytlsNode),
+    /// Hysteria 2 (QUIC).
+    Hysteria2(Hysteria2Node),
 }
 
 impl Node {
@@ -253,6 +255,7 @@ impl Node {
             Node::Mieru(n) => &n.name,
             Node::Vless(n) => &n.name,
             Node::Anytls(n) => &n.name,
+            Node::Hysteria2(n) => &n.name,
         }
     }
 
@@ -262,6 +265,7 @@ impl Node {
             Node::Mieru(n) => &n.server,
             Node::Vless(n) => &n.server,
             Node::Anytls(n) => &n.server,
+            Node::Hysteria2(n) => &n.server,
         }
     }
 }
@@ -313,6 +317,32 @@ pub struct AnytlsNode {
     /// Close reusable sessions idle for longer than this many seconds.
     #[serde(default = "default_anytls_idle")]
     pub idle_session_timeout: u64,
+    #[serde(default = "yes")]
+    pub udp: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub struct Hysteria2Node {
+    pub name: String,
+    pub server: String,
+    pub port: u16,
+    pub password: String,
+    /// TLS settings; ALPN defaults to `h3`.
+    #[serde(default)]
+    pub tls: TlsConfig,
+    /// Obfuscation: only `salamander` is supported.
+    #[serde(default)]
+    pub obfs: Option<String>,
+    #[serde(default)]
+    pub obfs_password: Option<String>,
+    /// Upload bandwidth in Mbps. Set it to use Brutal congestion control;
+    /// leave it out to use BBR.
+    #[serde(default)]
+    pub up: Option<u64>,
+    /// Download bandwidth in Mbps, told to the server (0 / unset = unknown).
+    #[serde(default)]
+    pub down: Option<u64>,
     #[serde(default = "yes")]
     pub udp: bool,
 }
@@ -476,6 +506,25 @@ impl Config {
                     name: v.name.clone(),
                     reason: format!("vless flow `{}` is not supported yet", v.flow.as_deref().unwrap_or_default()),
                 });
+            }
+            if let Node::Hysteria2(h) = node {
+                match h.obfs.as_deref() {
+                    None | Some("") => {}
+                    Some(o) if o.eq_ignore_ascii_case("salamander") => {
+                        if h.obfs_password.as_deref().unwrap_or_default().is_empty() {
+                            return Err(ConfigError::Node {
+                                name: h.name.clone(),
+                                reason: "obfs salamander needs obfs-password".into(),
+                            });
+                        }
+                    }
+                    Some(o) => {
+                        return Err(ConfigError::Node {
+                            name: h.name.clone(),
+                            reason: format!("hysteria2 obfs `{o}` is not supported (use salamander)"),
+                        });
+                    }
+                }
             }
             if let Node::Mieru(m) = node {
                 if !m.transport.eq_ignore_ascii_case("tcp") {
@@ -710,13 +759,14 @@ rules:
         let ex = include_str!("../../../config/example.yaml");
         let lines: Vec<&str> = ex
             .lines()
-            .filter(|l| l.contains("type: vless") || l.contains("type: anytls"))
+            .filter(|l| ["type: vless", "type: anytls", "type: hysteria2"].iter().any(|t| l.contains(t)))
             .map(|l| l.trim_start().trim_start_matches("# "))
             .collect();
-        assert_eq!(lines.len(), 2);
-        let yaml = SAMPLE.replace("nodes:\n", &format!("nodes:\n  {}\n  {}\n", lines[0], lines[1]));
+        assert_eq!(lines.len(), 3);
+        let extra: String = lines.iter().map(|l| format!("  {l}\n")).collect();
+        let yaml = SAMPLE.replace("nodes:\n", &format!("nodes:\n{extra}"));
         let v = Config::from_yaml(&yaml).unwrap();
-        assert_eq!(v.config.nodes.len(), 3);
+        assert_eq!(v.config.nodes.len(), 4);
     }
 
     #[test]

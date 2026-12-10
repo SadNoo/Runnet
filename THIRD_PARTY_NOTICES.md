@@ -23,7 +23,10 @@ testv 本身以 MIT 许可证发布（见 [LICENSE](LICENSE)）。本文件列�
 | clap | 命令行 | MIT OR Apache-2.0 | https://github.com/clap-rs/clap |
 | ipstack | TUN 用户态 TCP/IP 协议栈 | Apache-2.0 | https://github.com/narrowlink/ipstack |
 | hickory-proto | DNS 报文解析与构造 | MIT OR Apache-2.0 | https://github.com/hickory-dns/hickory-dns |
-| rustls / tokio-rustls | DoT / DoH / 延迟测试的 TLS | Apache-2.0 OR ISC OR MIT | https://github.com/rustls/rustls |
+| quinn / quinn-proto | Hysteria2 的 QUIC 实现（含 BBR 拥塞控制接口） | MIT OR Apache-2.0 | https://github.com/quinn-rs/quinn |
+| h3 / h3-quinn / http | Hysteria2 认证用的 HTTP/3 请求 | MIT | https://github.com/hyperium/h3 |
+| blake2 / md-5 | Hysteria2 Salamander 混淆（BLAKE2b-256）、AnyTLS padding scheme 的 MD5 | MIT OR Apache-2.0 | https://github.com/RustCrypto/hashes |
+| rustls / tokio-rustls | VLESS / AnyTLS / Hysteria2 的 TLS，DoT / DoH / 延迟测试的 TLS | Apache-2.0 OR ISC OR MIT | https://github.com/rustls/rustls |
 | webpki-roots | 内置的 CA 根证书列表 | CDLA-Permissive-2.0 | https://github.com/rustls/webpki-roots |
 | hyper / hyper-util / http-body-util | DoH（HTTP/2 客户端）与控制 API（HTTP 服务端） | MIT | https://github.com/hyperium/hyper |
 | tokio-tungstenite / tungstenite | 控制 API 的 WebSocket | MIT / MIT OR Apache-2.0 | https://github.com/snapview/tokio-tungstenite |
@@ -49,6 +52,7 @@ testv 本身以 MIT 许可证发布（见 [LICENSE](LICENSE)）。本文件列�
 | anytls-go (anytls/anytls-go) | **AnyTLS 协议**：只依据其公开协议文档 `docs/protocol.md`（认证包、帧格式、padding scheme、会话复用、v2 命令）。该仓库没有许可证文件，因此**没有阅读或使用其源代码** | 未声明 | https://github.com/anytls/anytls-go |
 | sing-box UDP-over-TCP v2 | AnyTLS 的 UDP 转发格式（`sp.v2.udp-over-tcp.arpa` + 长度前缀包），依据公开的协议说明实现；sing-box 的 anytls / vless 服务端用作互通测试对端 | GPL-3.0-or-later | https://sing-box.sagernet.org |
 | mieru (enfein/mieru) | **Mieru 协议**：依据其公开协议文档 `docs/protocol.md`，并用其官方客户端/服务端做黑盒观察（抓取线上字节、用文档中的密钥算法解密，观察会话建立、SOCKS5 请求/应答、关闭流程、UDP 封装）。**没有阅读或使用其源代码**。官方服务端 mita 只作为 CI 里的互通测试对端，从源码单独编译运行，不随本项目分发 | GPL-3.0 | https://github.com/enfein/mieru |
+| Hysteria (apernet/hysteria) | **Hysteria2 协议**：依据其协议文档 `PROTOCOL.md`（认证、TCP/UDP 消息、分片、拥塞控制协商、Salamander）。调试时参考了其服务端代码（MIT）里的 UDP 分片重组与 4096 字节 UDP 上限，Brutal 拥塞控制的思路（按目标速率和确认率设定发送量）来自该项目，代码为自行编写。官方服务端只作为互通测试对端单独编译运行 | MIT | https://github.com/apernet/hysteria |
 | WireGuard (wireguard-apple) | 在 Network Extension 进程里查找 utun 文件描述符的方法（`getsockopt(UTUN_OPT_IFNAME)` 遍历 fd） | MIT | https://github.com/WireGuard/wireguard-apple |
 | metacubexd / zashboard | 控制 API 兼容的目标面板；菜单里「Open Dashboard」打开 metacubexd 网页版（只链接，不打包代码） | 见各自仓库 | https://github.com/MetaCubeX/metacubexd |
 | RFC 8484 / RFC 7858 / RFC 8305 | DoH、DoT、Happy Eyeballs 规范 | — | https://www.rfc-editor.org |
@@ -67,8 +71,6 @@ testv 本身以 MIT 许可证发布（见 [LICENSE](LICENSE)）。本文件列�
 | 项目 | 计划用途 | 许可证（接入时核实） |
 |---|---|---|
 | Tailscale (tsnet / libtailscale) | 内嵌 Tailscale 端点 | BSD-3-Clause |
-| quinn | Hysteria2 的 QUIC 实现 | MIT OR Apache-2.0 |
-| Hysteria | Hysteria2 协议规范 | MIT |
 | uTLS | REALITY 过渡期 TLS 指纹（Go 桥接） | BSD-3-Clause |
 
 > 名称说明：Surge、Clash、sing-box 等名称和商标归各自所有者。本项目和它们没有关联，只是兼容它们的配置格式。
