@@ -107,3 +107,34 @@ jobs:
           gh release download --repo SagerNet/sing-box --pattern '*linux-amd64.tar.gz' --dir /tmp/sb
           tar -xzf /tmp/sb/*.tar.gz -C /tmp/sb --strip-components=1
       - run: SING_BOX=/tmp/sb/sing-box scripts/interop/ss-singbox.sh
+
+  # VLESS / AnyTLS / Hysteria2 against official servers (test peers only,
+  # downloaded from their releases, never shipped).
+  interop-tls:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Download peers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /tmp/peers/sb /tmp/peers/xray
+          gh release download --repo SagerNet/sing-box --pattern '*linux-amd64.tar.gz' --dir /tmp/peers/sb
+          tar -xzf /tmp/peers/sb/*.tar.gz -C /tmp/peers/sb --strip-components=1
+          gh release download --repo XTLS/Xray-core --pattern 'Xray-linux-64.zip' --dir /tmp/peers/xray
+          unzip -q /tmp/peers/xray/Xray-linux-64.zip -d /tmp/peers/xray
+          gh release download --repo apernet/hysteria --pattern 'hysteria-linux-amd64' --dir /tmp/peers
+          mv /tmp/peers/hysteria-linux-amd64 /tmp/peers/hysteria
+          chmod +x /tmp/peers/hysteria /tmp/peers/xray/xray /tmp/peers/sb/sing-box
+          /tmp/peers/sb/sing-box version | head -1
+          /tmp/peers/xray/xray version | head -1
+          /tmp/peers/hysteria version | grep -i version | head -1
+      - name: Interop tests
+        env:
+          SING_BOX_BIN: /tmp/peers/sb/sing-box
+          XRAY_BIN: /tmp/peers/xray/xray
+          HYSTERIA_BIN: /tmp/peers/hysteria
+          INTEROP_REQUIRE: "1"
+        run: cargo test -p tv-interop -- --nocapture

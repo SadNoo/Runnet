@@ -29,6 +29,9 @@ pub fn bin(var: &str) -> Option<String> {
     match std::env::var(var) {
         Ok(v) if !v.is_empty() => Some(v),
         _ => {
+            // CI sets INTEROP_REQUIRE so a missing peer fails instead of
+            // silently skipping.
+            assert!(std::env::var_os("INTEROP_REQUIRE").is_none(), "{var} is required");
             eprintln!("{var} not set; skipping");
             None
         }
