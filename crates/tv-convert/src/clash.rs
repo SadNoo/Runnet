@@ -362,8 +362,8 @@ fn proxy(p: &Mapping, w: &mut Warnings) -> Result<Option<Node>, String> {
         }
         "mieru" => {
             let t = s(p, "transport").unwrap_or_else(|| "TCP".into());
-            if !t.eq_ignore_ascii_case("tcp") {
-                return Err(format!("mieru transport `{t}` is not supported (TCP only)"));
+            if !t.eq_ignore_ascii_case("tcp") && !t.eq_ignore_ascii_case("udp") {
+                return Err(format!("mieru transport `{t}` is not supported (TCP or UDP)"));
             }
             let mut m = util::mieru(
                 &name,
@@ -373,6 +373,7 @@ fn proxy(p: &Mapping, w: &mut Warnings) -> Result<Option<Node>, String> {
                 &s(p, "password").ok_or("missing password")?,
             );
             m.udp = udp;
+            m.transport = t.to_ascii_lowercase();
             Node::Mieru(m)
         }
         "direct" => return Ok(None),
@@ -567,7 +568,7 @@ fn export_node(n: &Node) -> Value {
                 ("type", "mieru".into()),
                 ("server", x.server.as_str().into()),
                 ("port", x.port.into()),
-                ("transport", "TCP".into()),
+                ("transport", x.transport.to_ascii_uppercase().into()),
                 ("username", x.username.as_str().into()),
                 ("password", x.password.as_str().into()),
                 ("udp", x.udp.into()),

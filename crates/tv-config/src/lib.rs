@@ -238,7 +238,7 @@ fn default_listen() -> IpAddr {
 pub enum Node {
     /// Shadowsocks (AEAD and AEAD-2022 ciphers).
     Ss(SsNode),
-    /// mieru (TCP transport).
+    /// mieru (TCP or UDP transport).
     Mieru(MieruNode),
     /// VLESS over TLS (or plain TCP without `tls`).
     Vless(VlessNode),
@@ -279,7 +279,7 @@ pub struct MieruNode {
     pub port: u16,
     pub username: String,
     pub password: String,
-    /// Underlay transport. Only `tcp` is supported for now.
+    /// Underlay transport: `tcp` (default) or `udp`.
     #[serde(default = "default_mieru_transport")]
     pub transport: String,
     /// Relay UDP (SOCKS5 UDP associate inside a mieru session).
@@ -609,10 +609,10 @@ impl Config {
                 }
             }
             if let Node::Mieru(m) = node {
-                if !m.transport.eq_ignore_ascii_case("tcp") {
+                if !m.transport.eq_ignore_ascii_case("tcp") && !m.transport.eq_ignore_ascii_case("udp") {
                     return Err(ConfigError::Node {
                         name: m.name.clone(),
-                        reason: format!("mieru transport `{}` is not supported yet (use tcp)", m.transport),
+                        reason: format!("mieru transport `{}` is not supported (use tcp or udp)", m.transport),
                     });
                 }
                 if m.username.is_empty() || m.password.is_empty() {

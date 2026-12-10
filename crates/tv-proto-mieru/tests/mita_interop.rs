@@ -27,14 +27,15 @@ fn free_port() -> u16 {
     std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
 }
 
-async fn start_mita(bin: &str, port: u16) -> Mita {
+/// mita listening on `port` (TCP) and `uport` (UDP).
+async fn start_mita(bin: &str, port: u16, uport: u16) -> Mita {
     let dir = std::env::temp_dir().join(format!("tv-mita-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let cfg = dir.join("server.json");
     std::fs::write(
         &cfg,
         format!(
-            r#"{{ "portBindings": [{{ "port": {port}, "protocol": "TCP" }}],
+            r#"{{ "portBindings": [{{ "port": {port}, "protocol": "TCP" }}, {{ "port": {uport}, "protocol": "UDP" }}],
                  "users": [{{ "name": "alice", "password": "secret-pw", "allowLoopbackIP": true }}],
                  "loggingLevel": "INFO", "mtu": 1400 }}"#
         ),
@@ -61,14 +62,14 @@ async fn start_mita(bin: &str, port: u16) -> Mita {
     panic!("mita did not start; see {}", dir.join("mita.log").display());
 }
 
-fn outbound(port: u16, password: &str) -> MieruOutbound {
+fn outbound(port: u16, password: &str, transport: &str) -> MieruOutbound {
     let node = MieruNode {
         name: "m".into(),
         server: "127.0.0.1".into(),
         port,
         username: "alice".into(),
         password: password.into(),
-        transport: "tcp".into(),
+        transport: transport.into(),
         udp: true,
     };
     MieruOutbound::new(&node, Dns::new(&Config::from_yaml("version: 1").unwrap()).unwrap())
@@ -111,8 +112,70 @@ async fn against_official_server() {
         return;
     };
     let port = free_port();
-    let _mita = start_mita(&bin, port).await;
-    let ob = Arc::new(outbound(port, "secret-pw"));
+    let uport = free_udp_port();
+    let _mita = start_mita(&bin, port, uport).await;
+    checks(outbound(port, "secret-pw", "tcp"), outbound(port, "wrong", "tcp")).await;
+    checks(outbound(uport, "secret-pw", "udp"), outbound(uport, "wrong", "udp")).await;
+    // UDP underlay through a relay that drops every 25th datagram each way.
+    let lossy = lossy_relay(uport, 25).await;
+    let ob = outbound(lossy, "secret-pw", "udp");
+    let echo = tcp_echo().await;
+    let s = ob.connect_tcp(&Address::Ip(echo)).await.unwrap();
+    let payload: Vec<u8> = (0..1_000_000u32).map(|i| (i * 11 % 251) as u8).collect();
+    let (mut r, mut w) = tokio::io::split(s);
+    let p2 = payload.clone();
+    let writer = tokio::spawn(async move {
+        w.write_all(&p2).await.unwrap();
+        w.flush().await.unwrap();
+        w
+    });
+    let mut got = vec![0u8; payload.len()];
+    timeout(Duration::from_secs(30), r.read_exact(&mut got)).await.expect("lossy echo timed out").unwrap();
+    assert!(got == payload, "lossy echo mismatch");
+    drop(writer.await.unwrap());
+}
+
+fn free_udp_port() -> u16 {
+    std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+}
+
+/// UDP relay to 127.0.0.1:`to` for one client that drops every `n`th
+/// datagram (counted over both directions).
+async fn lossy_relay(to: u16, n: u64) -> u16 {
+    let front = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
+    let port = front.local_addr().unwrap().port();
+    let back = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
+    back.connect(("127.0.0.1", to)).await.unwrap();
+    let count = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let client = Arc::new(tokio::sync::Mutex::new(None));
+    let (f, b, c, cl) = (front.clone(), back.clone(), count.clone(), client.clone());
+    tokio::spawn(async move {
+        let mut buf = vec![0u8; 65535];
+        loop {
+            let Ok((len, from)) = f.recv_from(&mut buf).await else { return };
+            *cl.lock().await = Some(from);
+            if c.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % n != n - 1 {
+                let _ = b.send(&buf[..len]).await;
+            }
+        }
+    });
+    tokio::spawn(async move {
+        let mut buf = vec![0u8; 65535];
+        loop {
+            let Ok(len) = back.recv(&mut buf).await else { return };
+            let to = *client.lock().await;
+            if let Some(to) = to
+                && count.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % n != n - 1
+            {
+                let _ = front.send_to(&buf[..len], to).await;
+            }
+        }
+    });
+    port
+}
+
+async fn checks(ob: MieruOutbound, bad: MieruOutbound) {
+    let ob = Arc::new(ob);
 
     // TCP: 1 MB echo, both directions concurrently.
     let echo = tcp_echo().await;
@@ -164,7 +227,6 @@ async fn against_official_server() {
     }
 
     // Wrong password: the server never answers / drops the connection.
-    let bad = outbound(port, "wrong");
     let mut s = bad.connect_tcp(&Address::Ip(echo)).await.unwrap();
     let _ = s.write_all(b"x").await;
     let _ = s.flush().await;

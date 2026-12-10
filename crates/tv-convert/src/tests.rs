@@ -359,3 +359,16 @@ fn merge_keeps_base_settings() {
     assert_eq!(c.rules.last().unwrap(), "FINAL,Proxy");
     assert!(!out.warnings.is_empty());
 }
+
+#[test]
+fn clash_mieru_udp_transport() {
+    let y =
+        "proxies:\n  - { name: m, type: mieru, server: a.com, port: 1, transport: UDP, username: u, password: p }\n";
+    let c = import(y, Some(Format::Clash)).unwrap().value;
+    let Node::Mieru(m) = &c.nodes[0] else { panic!("mieru node") };
+    assert_eq!(m.transport, "udp");
+    let out = export(&c, Format::Clash).unwrap().value;
+    assert!(out.contains("transport: UDP"), "{out}");
+    let bad = y.replace("UDP", "QUIC");
+    assert!(matches!(import(&bad, Some(Format::Clash)), Err(Error::Empty)));
+}

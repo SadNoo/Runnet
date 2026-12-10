@@ -26,7 +26,7 @@ curl -s "$SUB_URL" | tv convert --merge-into config.yaml -o config.yaml
 | AnyTLS | ✅ | ✅ | ✅ | ✅ | ✅ `anytls://` |
 | Hysteria2（含 Salamander） | ✅ | ✅ | ✅（导出时 Salamander 节点跳过） | ✅ | ✅ `hysteria2://` `hy2://` |
 | Hysteria2 端口跳跃 | ✅ `ports` / `hop-interval` | ✅ `ports` / `hop-interval` | ✅ `port-hopping` / `port-hopping-interval` | ✅ `server_ports` / `hop_interval` | ✅ `host:443,20000-30000`（也认 `mport=`；没有间隔参数） |
-| mieru | ✅ | ✅ | ❌ | ❌ sing-box 不支持 | ❌ 没有通用链接格式 |
+| mieru（TCP / UDP 底层） | ✅ | ✅ | ❌ | ❌ sing-box 不支持 | ❌ 没有通用链接格式 |
 | VMess、Trojan、TUIC、Snell、WireGuard… | ❌ | 跳过 | 跳过 | 跳过 | 跳过 |
 | select / url-test / fallback | ✅ | ✅（load-balance → url-test） | ✅ | fallback 导出为 urltest | — |
 | proxy-providers、policy-path、filter | ❌ | 警告 | 警告 | — | — |

@@ -1,4 +1,4 @@
-//! mieru outbound (TCP underlay; TCP and UDP relay).
+//! mieru outbound (TCP or UDP underlay; TCP and UDP relay).
 //!
 //! Implemented from the public protocol description in enfein/mieru
 //! (docs/protocol.md) plus black-box observation of the official client and
@@ -6,19 +6,17 @@
 
 pub mod proto;
 pub mod stream;
+pub mod udp;
 
 use std::io;
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use tokio::io::{AsyncReadExt, AsyncWriteExt, ReadHalf, WriteHalf};
-use tokio::net::TcpStream;
 use tokio::sync::Mutex;
 use tv_config::MieruNode;
 use tv_core::address::socks;
 use tv_core::{Address, BoxStream, BoxUdp, Dns, Outbound, UdpSession};
-
-use crate::stream::MieruStream;
 
 pub struct MieruOutbound {
     name: String,
@@ -26,6 +24,8 @@ pub struct MieruOutbound {
     username: String,
     password: String,
     udp: bool,
+    /// UDP underlay instead of TCP.
+    udp_transport: bool,
     dns: Arc<Dns>,
 }
 
@@ -37,13 +37,27 @@ impl MieruOutbound {
             username: node.username.clone(),
             password: node.password.clone(),
             udp: node.udp,
+            udp_transport: node.transport.eq_ignore_ascii_case("udp"),
             dns,
         }
     }
 
-    async fn open(&self, socks_request: &[u8]) -> io::Result<MieruStream<TcpStream>> {
+    async fn open(&self, socks_request: &[u8]) -> io::Result<BoxStream> {
+        if self.udp_transport {
+            let addr = match &self.server {
+                Address::Ip(a) => *a,
+                Address::Domain(h, p) => {
+                    let ip =
+                        *self.dns.lookup(h).await?.first().ok_or_else(|| io::Error::other("server has no address"))?;
+                    std::net::SocketAddr::new(ip, *p)
+                }
+            };
+            let sock = tv_core::net::udp_socket(addr.is_ipv6())?;
+            sock.connect(addr).await?;
+            return Ok(Box::new(udp::open(sock, &self.username, &self.password, socks_request)));
+        }
         let tcp = tv_core::outbound::dial(&self.dns, &self.server).await?;
-        MieruStream::client(tcp, &self.username, &self.password, socks_request).connect().await
+        Ok(Box::new(stream::MieruStream::client(tcp, &self.username, &self.password, socks_request).connect().await?))
     }
 }
 
@@ -60,7 +74,7 @@ impl Outbound for MieruOutbound {
     async fn connect_tcp(&self, target: &Address) -> io::Result<BoxStream> {
         let mut req = vec![5, 1, 0];
         socks::encode(target, &mut req);
-        Ok(Box::new(self.open(&req).await?))
+        self.open(&req).await
     }
 
     async fn connect_udp(&self, _target: &Address) -> io::Result<BoxUdp> {
@@ -76,8 +90,8 @@ impl Outbound for MieruOutbound {
 }
 
 struct MieruUdp {
-    reader: Mutex<ReadHalf<MieruStream<TcpStream>>>,
-    writer: Mutex<WriteHalf<MieruStream<TcpStream>>>,
+    reader: Mutex<ReadHalf<BoxStream>>,
+    writer: Mutex<WriteHalf<BoxStream>>,
 }
 
 #[async_trait]

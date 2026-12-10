@@ -81,6 +81,7 @@ pub fn new_nonce(username: &str) -> [u8; NONCE_LEN] {
 
 /// XChaCha20-Poly1305 with a 24-byte nonce incremented (big endian) after
 /// every operation.
+#[derive(Clone)]
 pub struct Cipher {
     aead: XChaCha20Poly1305,
     nonce: [u8; NONCE_LEN],
@@ -139,6 +140,12 @@ pub struct Meta {
     pub prefix_len: u8,
     pub payload_len: u16,
     pub suffix_len: u8,
+    /// Data / ack segments: next sequence expected from the peer (UDP).
+    pub unack: u32,
+    /// Data / ack segments: free receive slots, in segments.
+    pub window: u16,
+    /// Data segments: fragments of the same write still to come.
+    pub frag: u8,
 }
 
 fn minutes_now() -> u32 {
@@ -147,11 +154,11 @@ fn minutes_now() -> u32 {
 
 impl Meta {
     pub fn session(ty: u8, session_id: u32, seq: u32, payload_len: u16, suffix_len: u8) -> Meta {
-        Meta { ty, session_id, seq, status: 0, prefix_len: 0, payload_len, suffix_len }
+        Meta { ty, session_id, seq, status: 0, prefix_len: 0, payload_len, suffix_len, unack: 0, window: 0, frag: 0 }
     }
 
     pub fn data(ty: u8, session_id: u32, seq: u32, prefix_len: u8, payload_len: u16, suffix_len: u8) -> Meta {
-        Meta { ty, session_id, seq, status: 0, prefix_len, payload_len, suffix_len }
+        Meta { ty, session_id, seq, status: 0, prefix_len, payload_len, suffix_len, unack: 0, window: WINDOW, frag: 0 }
     }
 
     pub fn encode(&self) -> [u8; META_LEN] {
@@ -165,10 +172,11 @@ impl Meta {
             b[15..17].copy_from_slice(&self.payload_len.to_be_bytes());
             b[17] = self.suffix_len;
         } else {
-            // unack sequence 0 and a constant window: over TCP the official
-            // implementation does not use ACK-based flow control.
-            b[18..20].copy_from_slice(&WINDOW.to_be_bytes());
-            b[20] = 0; // fragment number
+            // Over TCP: unack 0 and a constant window (the official
+            // implementation does not use ACK-based flow control there).
+            b[14..18].copy_from_slice(&self.unack.to_be_bytes());
+            b[18..20].copy_from_slice(&self.window.to_be_bytes());
+            b[20] = self.frag;
             b[21] = self.prefix_len;
             b[22..24].copy_from_slice(&self.payload_len.to_be_bytes());
             b[24] = self.suffix_len;
@@ -192,6 +200,9 @@ impl Meta {
                 prefix_len: 0,
                 payload_len: u16::from_be_bytes([b[15], b[16]]),
                 suffix_len: b[17],
+                unack: 0,
+                window: 0,
+                frag: 0,
             })
         } else if (DATA_CLIENT_TO_SERVER..=ACK_SERVER_TO_CLIENT).contains(&ty) {
             Some(Meta {
@@ -202,6 +213,9 @@ impl Meta {
                 prefix_len: b[21],
                 payload_len: u16::from_be_bytes([b[22], b[23]]),
                 suffix_len: b[24],
+                unack: u32::from_be_bytes(b[14..18].try_into().ok()?),
+                window: u16::from_be_bytes([b[18], b[19]]),
+                frag: b[20],
             })
         } else {
             // Low-entropy segments (10/11) are only sent after the client
