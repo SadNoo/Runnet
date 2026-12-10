@@ -84,6 +84,13 @@ nodes:
   # mieru（底层 TCP；UDP 通过会话内的 SOCKS5 UDP associate 转发）
   # - { name: tw-mieru, type: mieru, server: tw.example.com, port: 2999, username: alice, password: "my-password" }
 
+  # VLESS + TLS（暂不支持 flow/REALITY）。tls 可省略 = 明文；sni 默认 = server
+  # - { name: us-vless, type: vless, server: us.example.com, port: 443, uuid: b831381d-6324-4d53-ad4f-8cda48b30811, tls: { alpn: [h2, http/1.1] } }
+
+  # AnyTLS：一条 TLS 连接复用给后续连接（空闲 idle-session-timeout 秒后关闭）；UDP 走 udp-over-tcp v2
+  # tls 选项：sni / alpn / insecure（不校验证书）/ ca（自签 CA 的 PEM 路径）
+  # - { name: sg-anytls, type: anytls, server: sg.example.com, port: 443, password: "my-password", tls: { sni: sg.example.com } }
+
 groups:
   # select：手动选择，第一个成员是默认值。另外还有一个自动生成的 GLOBAL 组，给全局模式用
   - { name: Proxy, type: select, use: [Auto, hk-ss, jp-ss, DIRECT] }

@@ -43,8 +43,10 @@
 - [x] Mieru（TCP 底层；TCP 与 UDP 转发）。按协议文档 + 黑盒观察自研，与官方 mita 互通测试
 - [ ] Mieru UDP 底层（自带重传/确认的可靠传输）
 - [ ] TLS 类协议一起做（共用 TLS / 指纹层）：
-  - [ ] AnyTLS
-  - [ ] VLESS + TLS，然后是 REALITY + Vision
+  - [x] 共用 TLS 客户端层（rustls；SNI / ALPN / 跳过校验 / 自定义 CA）
+  - [x] AnyTLS（会话复用、padding scheme、服务端更新 scheme、UDP over TCP v2），与 sing-box 互通测试
+  - [x] VLESS + TLS（TCP + UDP），与 sing-box、Xray 互通测试
+  - [ ] VLESS REALITY + Vision
   - [ ] Hysteria2（quinn、Brutal 拥塞控制、Salamander 混淆、端口跳跃）
 
 ## P3 生态

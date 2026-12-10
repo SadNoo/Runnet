@@ -2270,7 +2270,23 @@ dependencies = [
  "tokio",
  "tv-config",
  "tv-core",
+ "tv-proto-anytls",
  "tv-proto-vless",
+]
+
+[[package]]
+name = "tv-proto-anytls"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "md-5",
+ "rand",
+ "sha2",
+ "tokio",
+ "tokio-rustls",
+ "tracing",
+ "tv-config",
+ "tv-core",
 ]
 
 [[package]]
@@ -2331,6 +2347,7 @@ dependencies = [
  "tracing",
  "tv-config",
  "tv-core",
+ "tv-proto-anytls",
  "tv-proto-mieru",
  "tv-proto-ss",
  "tv-proto-vless",

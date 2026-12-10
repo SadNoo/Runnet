@@ -242,6 +242,8 @@ pub enum Node {
     Mieru(MieruNode),
     /// VLESS over TLS (or plain TCP without `tls`).
     Vless(VlessNode),
+    /// AnyTLS (TLS with padding and session reuse).
+    Anytls(AnytlsNode),
 }
 
 impl Node {
@@ -250,6 +252,7 @@ impl Node {
             Node::Ss(n) => &n.name,
             Node::Mieru(n) => &n.name,
             Node::Vless(n) => &n.name,
+            Node::Anytls(n) => &n.name,
         }
     }
 
@@ -258,6 +261,7 @@ impl Node {
             Node::Ss(n) => &n.server,
             Node::Mieru(n) => &n.server,
             Node::Vless(n) => &n.server,
+            Node::Anytls(n) => &n.server,
         }
     }
 }
@@ -295,6 +299,26 @@ pub struct VlessNode {
     pub tls: Option<TlsConfig>,
     #[serde(default = "yes")]
     pub udp: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub struct AnytlsNode {
+    pub name: String,
+    pub server: String,
+    pub port: u16,
+    pub password: String,
+    #[serde(default)]
+    pub tls: TlsConfig,
+    /// Close reusable sessions idle for longer than this many seconds.
+    #[serde(default = "default_anytls_idle")]
+    pub idle_session_timeout: u64,
+    #[serde(default = "yes")]
+    pub udp: bool,
+}
+
+fn default_anytls_idle() -> u64 {
+    60
 }
 
 fn default_mieru_transport() -> String {
@@ -678,6 +702,21 @@ rules:
         assert_eq!(v.config.nodes.len(), 1);
         assert_eq!(v.rules.len(), 3);
         assert_eq!(v.config.general.mixed.unwrap().port, 7890);
+    }
+
+    #[test]
+    fn parses_example_tls_nodes() {
+        // The commented TLS examples in config/example.yaml must stay valid.
+        let ex = include_str!("../../../config/example.yaml");
+        let lines: Vec<&str> = ex
+            .lines()
+            .filter(|l| l.contains("type: vless") || l.contains("type: anytls"))
+            .map(|l| l.trim_start().trim_start_matches("# "))
+            .collect();
+        assert_eq!(lines.len(), 2);
+        let yaml = SAMPLE.replace("nodes:\n", &format!("nodes:\n  {}\n  {}\n", lines[0], lines[1]));
+        let v = Config::from_yaml(&yaml).unwrap();
+        assert_eq!(v.config.nodes.len(), 3);
     }
 
     #[test]

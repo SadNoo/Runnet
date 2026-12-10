@@ -18,6 +18,7 @@ pub fn build_nodes(cfg: &Validated, dns: &Arc<Dns>) -> Result<HashMap<String, Ar
             Node::Ss(n) => Arc::new(tv_proto_ss::SsOutbound::new(n, dns.clone())?),
             Node::Mieru(n) => Arc::new(tv_proto_mieru::MieruOutbound::new(n, dns.clone())),
             Node::Vless(n) => Arc::new(tv_proto_vless::VlessOutbound::new(n, dns.clone())?),
+            Node::Anytls(n) => Arc::new(tv_proto_anytls::AnytlsOutbound::new(n, dns.clone())?),
         };
         nodes.insert(node.name().to_string(), ob);
     }
