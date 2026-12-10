@@ -192,8 +192,9 @@ fn outbound(o: &Obj, w: &mut Warnings) -> Result<Node, String> {
     }
     let server = s(o, "server").ok_or("missing server")?;
     let port = n(o, "server_port").and_then(|p| u16::try_from(p).ok());
-    if o.contains_key("server_ports") {
-        w.add(format!("outbound `{tag}`: port hopping is not supported yet"));
+    let hop_ports = (ty == "hysteria2").then(|| list(o, "server_ports").join(",")).filter(|p| !p.is_empty());
+    if o.contains_key("server_ports") && ty != "hysteria2" {
+        w.add(format!("outbound `{tag}`: server_ports ignored"));
     }
     let udp = s(o, "network").is_none_or(|n| n != "tcp");
     let port_or = |d: u16| port.unwrap_or(d);
@@ -257,6 +258,14 @@ fn outbound(o: &Obj, w: &mut Warnings) -> Result<Node, String> {
             }
             h.up = n(o, "up_mbps");
             h.down = n(o, "down_mbps");
+            if let Some(p) = hop_ports {
+                let norm = util::norm_ports(&p).ok_or_else(|| format!("bad server_ports `{p}`"))?;
+                if port.is_none() {
+                    h.port = tv_config::parse_ports(&norm).map_err(|e| e.to_string())?[0].0;
+                }
+                h.ports = Some(norm);
+                h.hop_interval = s(o, "hop_interval").and_then(|i| parse_duration_secs(&i)).map(|i| i.max(5));
+            }
             Node::Hysteria2(h)
         }
         other => return Err(format!("type `{other}` is not supported")),
@@ -531,6 +540,14 @@ fn node_out(n: &Node) -> Result<Value, String> {
             }
             if let Some(d) = x.down {
                 o["down_mbps"] = d.into();
+            }
+            if let Some(p) = &x.ports {
+                let ranges: Vec<String> =
+                    tv_config::parse_ports(p).unwrap_or_default().iter().map(|(a, b)| format!("{a}:{b}")).collect();
+                o["server_ports"] = ranges.into();
+                if let Some(i) = x.hop_interval {
+                    o["hop_interval"] = fmt_duration(i).into();
+                }
             }
             o
         }

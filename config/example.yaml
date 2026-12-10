@@ -98,6 +98,8 @@ nodes:
   # Hysteria2（QUIC）。设置 up（Mbps）就用 Brutal 固定速率发送，不设就用 BBR；down 告诉服务端你的下载带宽
   # obfs: salamander 需要 obfs-password；服务端单个 UDP 包上限约 4 KB
   # - { name: jp-hy2, type: hysteria2, server: jp.example.com, port: 443, password: "my-password", up: 50, down: 200, obfs: salamander, obfs-password: "obfs-pass" }
+  # 端口跳跃：服务端用 DNAT 把一段端口转到监听端口；每 hop-interval 秒换一个随机端口（默认 30，最少 5）
+  # - { name: jp-hy2-hop, type: hysteria2, server: jp.example.com, port: 443, ports: "20000-50000", hop-interval: 30, password: "my-password" }
 
 groups:
   # select：手动选择，第一个成员是默认值。另外还有一个自动生成的 GLOBAL 组，给全局模式用

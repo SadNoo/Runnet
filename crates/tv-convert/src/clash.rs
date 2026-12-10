@@ -352,6 +352,12 @@ fn proxy(p: &Mapping, w: &mut Warnings) -> Result<Option<Node>, String> {
             }
             h.up = s(p, "up").and_then(|x| util::parse_mbps(&x));
             h.down = s(p, "down").and_then(|x| util::parse_mbps(&x));
+            let spec = s(p, "ports").or_else(|| s(p, "port").filter(|p| util::is_multi(p)));
+            if let Some(spec) = spec {
+                h.ports = Some(util::norm_ports(&spec).ok_or_else(|| format!("bad ports `{spec}`"))?);
+                h.hop_interval = u(p, "hop-interval").map(|i| i.max(5));
+                hopping = false;
+            }
             Node::Hysteria2(h)
         }
         "mieru" => {
@@ -373,7 +379,7 @@ fn proxy(p: &Mapping, w: &mut Warnings) -> Result<Option<Node>, String> {
         other => return Err(format!("type `{other}` is not supported")),
     };
     if hopping {
-        w.add(format!("node `{name}`: port hopping is not supported yet; using port {port}"));
+        w.add(format!("node `{name}`: port ranges only work for hysteria2; using port {port}"));
     }
     Ok(Some(node))
 }
@@ -548,6 +554,12 @@ fn export_node(n: &Node) -> Value {
             }
             if let Some(down) = x.down {
                 f.push(("down", format!("{down} Mbps").into()));
+            }
+            if let Some(p) = &x.ports {
+                f.push(("ports", p.as_str().into()));
+                if let Some(i) = x.hop_interval {
+                    f.push(("hop-interval", i.into()));
+                }
             }
         }
         Node::Mieru(x) => {

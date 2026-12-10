@@ -206,6 +206,8 @@ pub fn hysteria2(name: &str, server: &str, port: u16, password: &str) -> Hysteri
         obfs_password: None,
         up: None,
         down: None,
+        ports: None,
+        hop_interval: None,
         udp: true,
     }
 }
@@ -231,6 +233,19 @@ pub fn first_port(s: &str, hopping: &mut bool) -> Option<u16> {
     }
     *hopping = true;
     s.split([',', '-', ':']).next()?.trim().parse().ok()
+}
+
+/// A port list in any of the usual spellings (`20000-30000`, `20000:30000`,
+/// `443;8443`, `["443", "2000:3000"]` joined) in ours: `443,20000-30000`.
+pub fn norm_ports(s: &str) -> Option<String> {
+    let s = s.replace(';', ",");
+    let r = tv_config::parse_ports(&s).ok()?;
+    Some(r.iter().map(|(a, b)| if a == b { a.to_string() } else { format!("{a}-{b}") }).collect::<Vec<_>>().join(","))
+}
+
+/// Whether a port spec is more than one port.
+pub fn is_multi(s: &str) -> bool {
+    s.parse::<u16>().is_err()
 }
 
 /// SS ciphers we implement.

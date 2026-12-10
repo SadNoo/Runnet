@@ -15,7 +15,7 @@ nodes:
   - { name: us-vless, type: vless, server: us.example.com, port: 443, uuid: b831381d-6324-4d53-ad4f-8cda48b30811, tls: { alpn: [h2, http/1.1], sni: cdn.example.com } }
   - { name: us-reality, type: vless, server: 203.0.113.20, port: 443, uuid: b831381d-6324-4d53-ad4f-8cda48b30811, flow: xtls-rprx-vision, tls: { sni: www.example.com }, reality: { public-key: jNXHt1yRo0vDuchQlIP6Z0ZvjT3KtzVI-T4E7RoLJS0, short-id: 0123abcd } }
   - { name: jp-anytls, type: anytls, server: jp.example.com, port: 443, password: "pw", tls: { sni: jp.example.com, insecure: true } }
-  - { name: sg-hy2, type: hysteria2, server: sg.example.com, port: 443, password: "pw", tls: { sni: sg.example.com } }
+  - { name: sg-hy2, type: hysteria2, server: sg.example.com, port: 443, password: "pw", tls: { sni: sg.example.com }, ports: "443,20000-30000", hop-interval: 20 }
   - { name: sg-hy2-obfs, type: hysteria2, server: "2001:db8::1", port: 8443, password: "pw", obfs: salamander, obfs-password: ob, up: 30, down: 200 }
   - { name: tw-mieru, type: mieru, server: tw.example.com, port: 2999, username: alice, password: pw }
 groups:

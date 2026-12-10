@@ -27,7 +27,7 @@
       "tls": { "enabled": true, "server_name": "www.example.com", "utls": { "enabled": true, "fingerprint": "chrome" },
                "reality": { "enabled": true, "public_key": "jNXHt1yRo0vDuchQlIP6Z0ZvjT3KtzVI-T4E7RoLJS0", "short_id": "0123abcd" } } },
     { "type": "anytls", "tag": "jp", "server": "jp.example.com", "server_port": 443, "password": "pw", "idle_session_timeout": "30s", "tls": { "enabled": true, "server_name": "jp.example.com" } },
-    { "type": "hysteria2", "tag": "sg", "server": "sg.example.com", "server_port": 443, "password": "pw", "up_mbps": 30, "down_mbps": 200,
+    { "type": "hysteria2", "tag": "sg", "server": "sg.example.com", "server_port": 443, "server_ports": ["20000:30000", "40000"], "hop_interval": "1m", "password": "pw", "up_mbps": 30, "down_mbps": 200,
       "obfs": { "type": "salamander", "password": "ob" }, "tls": { "enabled": true, "server_name": "sg.example.com", "alpn": ["h3"] } },
     { "type": "vless", "tag": "ws", "server": "a.com", "server_port": 443, "uuid": "b831381d-6324-4d53-ad4f-8cda48b30811", "transport": { "type": "ws", "path": "/" } },
     { "type": "trojan", "tag": "trojan", "server": "t.com", "server_port": 443, "password": "x" },

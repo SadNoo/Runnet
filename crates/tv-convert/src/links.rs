@@ -72,6 +72,8 @@ struct Url<'a> {
     user: Option<&'a str>,
     host: String,
     port: Option<u16>,
+    /// The port part when it lists several (`443,20000-30000`).
+    ports: Option<String>,
     query: HashMap<String, String>,
     name: String,
     rest: &'a str,
@@ -102,9 +104,14 @@ fn split(link: &str) -> Result<Url<'_>, String> {
             None => (hostport.to_string(), None),
         }
     };
-    let port = match port {
-        Some(p) => Some(p.parse::<u16>().map_err(|_| format!("bad port `{p}`"))?),
-        None => None,
+    let (port, ports) = match port {
+        Some(p) if util::is_multi(p) => {
+            let norm = util::norm_ports(p).ok_or_else(|| format!("bad port `{p}`"))?;
+            let first = tv_config::parse_ports(&norm).map_err(|e| e.to_string())?[0].0;
+            (Some(first), Some(norm))
+        }
+        Some(p) => (Some(p.parse::<u16>().map_err(|_| format!("bad port `{p}`"))?), None),
+        None => (None, None),
     };
     let query = query
         .split('&')
@@ -114,7 +121,7 @@ fn split(link: &str) -> Result<Url<'_>, String> {
             (pct_decode(k), pct_decode(&v.replace('+', " ")))
         })
         .collect();
-    Ok(Url { scheme: scheme.to_ascii_lowercase(), user, host: pct_decode(&host), port, query, name: frag, rest })
+    Ok(Url { scheme: scheme.to_ascii_lowercase(), user, host: pct_decode(&host), port, ports, query, name: frag, rest })
 }
 
 fn tls_from(q: &HashMap<String, String>) -> TlsConfig {
@@ -202,6 +209,10 @@ pub fn parse(link: &str) -> Result<Option<Node>, String> {
                 h.obfs = Some("salamander".into());
                 h.obfs_password = q.get("obfs-password").cloned();
             }
+            // Several ports in the authority (official form) or `mport=`.
+            if let Some(p) = u.ports.clone().or_else(|| q.get("mport").and_then(|m| util::norm_ports(m))) {
+                h.ports = Some(p);
+            }
             Node::Hysteria2(h)
         }
         "anytls" => {
@@ -217,6 +228,12 @@ pub fn parse(link: &str) -> Result<Option<Node>, String> {
 pub fn export(cfg: &Config, w: &mut Warnings) -> String {
     let mut out = String::new();
     for node in &cfg.nodes {
+        if let Node::Hysteria2(h) = node
+            && h.ports.is_some()
+            && h.hop_interval.is_some()
+        {
+            w.add(format!("node `{}`: links have no hop interval; the default (30 s) applies", h.name));
+        }
         match link(node) {
             Some(l) => {
                 out.push_str(&l);
@@ -259,6 +276,10 @@ fn tls_query(t: &TlsConfig, q: &mut Vec<(String, String)>) {
 }
 
 fn finish(scheme: &str, user: &str, server: &str, port: u16, q: Vec<(String, String)>, name: &str) -> String {
+    finish_port(scheme, user, server, &port.to_string(), q, name)
+}
+
+fn finish_port(scheme: &str, user: &str, server: &str, port: &str, q: Vec<(String, String)>, name: &str) -> String {
     let query: Vec<String> = q.iter().map(|(k, v)| format!("{k}={}", pct_encode(v))).collect();
     let qs = if query.is_empty() { String::new() } else { format!("?{}", query.join("&")) };
     let path = if scheme == "vless" || scheme == "ss" { "" } else { "/" };
@@ -301,7 +322,9 @@ pub fn link(node: &Node) -> Option<String> {
                 q.push(("obfs".into(), o.clone()));
                 q.push(("obfs-password".into(), h.obfs_password.clone().unwrap_or_default()));
             }
-            finish("hysteria2", &pct_encode(&h.password), &h.server, h.port, q, &h.name)
+            // Official URI form: the port list replaces the port.
+            let port = h.ports.clone().unwrap_or_else(|| h.port.to_string());
+            finish_port("hysteria2", &pct_encode(&h.password), &h.server, &port, q, &h.name)
         }
         Node::Anytls(a) => {
             let mut q = vec![];

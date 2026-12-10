@@ -358,8 +358,37 @@ pub struct Hysteria2Node {
     /// Download bandwidth in Mbps, told to the server (0 / unset = unknown).
     #[serde(default)]
     pub down: Option<u64>,
+    /// Port hopping: ports the server listens on, e.g. `"20000-50000"` or
+    /// `"443,8443,20000-30000"`. Each hop sends to a random one of them.
+    #[serde(default)]
+    pub ports: Option<String>,
+    /// Seconds between hops (default 30, minimum 5).
+    #[serde(default)]
+    pub hop_interval: Option<u64>,
     #[serde(default = "yes")]
     pub udp: bool,
+}
+
+/// Parses a port list like `"443,20000-30000"` (`:` also works as the
+/// range separator) into inclusive ranges.
+pub fn parse_ports(s: &str) -> Result<Vec<(u16, u16)>, String> {
+    let mut out = Vec::new();
+    for part in s.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+        let (a, b) = match part.split_once(['-', ':']) {
+            Some((a, b)) => (a.trim(), b.trim()),
+            None => (part, part),
+        };
+        let a: u16 = a.parse().map_err(|_| format!("bad port `{a}`"))?;
+        let b: u16 = b.parse().map_err(|_| format!("bad port `{b}`"))?;
+        if a == 0 || a > b {
+            return Err(format!("bad port range `{part}`"));
+        }
+        out.push((a, b));
+    }
+    if out.is_empty() {
+        return Err("no ports".into());
+    }
+    Ok(out)
 }
 
 fn default_anytls_idle() -> u64 {
@@ -513,6 +542,15 @@ impl Config {
         for node in &self.nodes {
             if node.server().is_empty() {
                 return Err(ConfigError::Node { name: node.name().into(), reason: "server is empty".into() });
+            }
+            if let Node::Hysteria2(h) = node {
+                let err = |reason: String| ConfigError::Node { name: h.name.clone(), reason };
+                if let Some(p) = &h.ports {
+                    parse_ports(p).map_err(|e| err(format!("ports: {e}")))?;
+                }
+                if h.hop_interval.is_some_and(|i| i < 5) {
+                    return Err(err("hop-interval must be at least 5 seconds".into()));
+                }
             }
             if let Node::Vless(v) = node {
                 match v.flow.as_deref().unwrap_or_default() {
@@ -806,11 +844,26 @@ rules:
             .filter(|l| ["type: vless", "type: anytls", "type: hysteria2"].iter().any(|t| l.contains(t)))
             .map(|l| l.trim_start().trim_start_matches("# "))
             .collect();
-        assert_eq!(lines.len(), 4);
+        assert_eq!(lines.len(), 5);
         let extra: String = lines.iter().map(|l| format!("  {l}\n")).collect();
         let yaml = SAMPLE.replace("nodes:\n", &format!("nodes:\n{extra}"));
         let v = Config::from_yaml(&yaml).unwrap();
-        assert_eq!(v.config.nodes.len(), 5);
+        assert_eq!(v.config.nodes.len(), 6);
+    }
+
+    #[test]
+    fn hysteria2_ports() {
+        assert_eq!(parse_ports("443, 20000-30000,5000:5001").unwrap(), [(443, 443), (20000, 30000), (5000, 5001)]);
+        for bad in ["", "0", "30000-20000", "a-b", "70000"] {
+            assert!(parse_ports(bad).is_err(), "{bad}");
+        }
+        let node = |extra: &str| {
+            let n = format!("  - {{ name: h, type: hysteria2, server: a.com, port: 443, password: p{extra} }}\n");
+            Config::from_yaml(&SAMPLE.replace("nodes:\n", &format!("nodes:\n{n}")))
+        };
+        assert!(node(", ports: \"20000-30000\", hop-interval: 10").is_ok());
+        assert!(node(", ports: \"20000-\"").is_err());
+        assert!(node(", hop-interval: 1").is_err());
     }
 
     #[test]

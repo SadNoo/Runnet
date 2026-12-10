@@ -43,6 +43,7 @@ fn clash_import() {
     assert_eq!(v.tls.as_ref().unwrap().sni.as_deref(), Some("www.example.com"));
     let Node::Hysteria2(h) = &c.nodes[4] else { panic!() };
     assert_eq!((h.up, h.down, h.obfs.as_deref()), (Some(30), Some(200), Some("salamander")));
+    assert_eq!(h.ports.as_deref(), Some("20000-30000"));
     let Node::Anytls(a) = &c.nodes[3] else { panic!() };
     assert!(a.tls.insecure);
     assert_eq!(a.idle_session_timeout, 30);
@@ -89,7 +90,6 @@ fn clash_import() {
         "ss plugins",
         "transport `ws`",
         "type `vmess`",
-        "port hopping",
         "PROCESS-NAME",
         "GEOSITE",
         "DST-PORT",
@@ -111,6 +111,8 @@ fn surge_import() {
     assert_eq!(names(c), ["HK", "JP", "SG"]);
     let Node::Ss(s) = &c.nodes[0] else { panic!() };
     assert_eq!(s.password, "KXjU/wu5xCpZ+AHKBRGerw==");
+    let Node::Hysteria2(h) = &c.nodes[2] else { panic!() };
+    assert_eq!((h.ports.as_deref(), h.hop_interval), (Some("5000-6000,7044"), Some(45)));
     assert!(s.udp);
     assert_eq!(group(c, "Proxy").members(), ["Auto", "HK", "JP", "DIRECT"]);
     let Group::UrlTest(t) = group(c, "Auto") else { panic!() };
@@ -148,6 +150,7 @@ fn sing_box_import() {
     assert_eq!((t.interval, t.tolerance), (300, 30));
     let Node::Hysteria2(h) = &c.nodes[3] else { panic!() };
     assert_eq!(h.tls.alpn, ["h3"]);
+    assert_eq!((h.ports.as_deref(), h.hop_interval), (Some("20000-30000,40000"), Some(60)));
     assert_eq!(
         c.rules,
         [
@@ -302,11 +305,14 @@ fn links_round_trip() {
     let orig = tv();
     let keep = ["hk-ss", "jp-ss", "us-vless", "us-reality", "jp-anytls", "sg-hy2", "sg-hy2-obfs"];
     assert_eq!(names(&c), keep);
-    // Links carry no udp switch and no bandwidth.
+    // Links carry no udp switch, no bandwidth and no hop interval.
     let mut expect = yaml(&nodes_named(&orig, &keep));
     for n in expect.as_sequence_mut().unwrap() {
         let m = n.as_mapping_mut().unwrap();
         m.insert("udp".into(), true.into());
+        if m.get("name").unwrap() == "sg-hy2" {
+            m.insert("hop-interval".into(), serde_yaml_ng::Value::Null);
+        }
         if m.get("name").unwrap() == "sg-hy2-obfs" {
             m.insert("up".into(), serde_yaml_ng::Value::Null);
             m.insert("down".into(), serde_yaml_ng::Value::Null);
@@ -314,6 +320,23 @@ fn links_round_trip() {
     }
     assert_eq!(yaml(&nodes_named(&c, &keep)), expect);
     assert!(has_warning(&w, "mieru"));
+    assert!(has_warning(&w, "hop interval"));
+}
+
+#[test]
+fn hop_ports_in_links() {
+    for (link, ports) in [
+        ("hysteria2://pw@h.com:443,20000-30000/?sni=h.com#a", "443,20000-30000"),
+        ("hy2://pw@h.com:20000-30000#b", "20000-30000"),
+        ("hysteria2://pw@h.com:443/?mport=5000-6000#c", "5000-6000"),
+    ] {
+        let Some(Node::Hysteria2(h)) = links::parse(link).unwrap() else { panic!() };
+        assert_eq!(h.ports.as_deref(), Some(ports), "{link}");
+        let first: u16 = ports.split([',', '-']).next().unwrap().parse().unwrap();
+        if !link.contains("mport") {
+            assert_eq!(h.port, first);
+        }
+    }
 }
 
 #[test]

@@ -205,8 +205,14 @@ fn proxy(line: &str, d: &mut Draft) {
             let mut h = util::hysteria2(&name, server, port, kv.get("password").map_or("", |s| s));
             h.tls = tls();
             h.down = kv.get("download-bandwidth").and_then(|b| util::parse_mbps(b));
-            if kv.contains_key("port-hopping") {
-                hop = true;
+            let spec = kv.get("port-hopping").cloned().or_else(|| hop.then(|| port_s.clone()));
+            if let Some(spec) = spec {
+                match util::norm_ports(&spec) {
+                    Some(p) => h.ports = Some(p),
+                    None => d.warn.add(format!("node `{name}`: bad port-hopping `{spec}`; hopping off")),
+                }
+                h.hop_interval = kv.get("port-hopping-interval").and_then(|i| i.parse::<u64>().ok()).map(|i| i.max(5));
+                hop = false;
             }
             Node::Hysteria2(h)
         }
@@ -221,7 +227,7 @@ fn proxy(line: &str, d: &mut Draft) {
         }
     };
     if hop {
-        d.warn.add(format!("node `{name}`: port hopping is not supported yet; using port {port}"));
+        d.warn.add(format!("node `{name}`: port ranges only work for hysteria2; using port {port}"));
     }
     d.cfg.nodes.push(node);
 }
@@ -472,6 +478,12 @@ fn proxy_line(n: &Node) -> Result<String, String> {
                 format!("{} = hysteria2, {}, {}, password={}{}", x.name, x.server, x.port, q(&x.password), tls(&x.tls));
             if let Some(d) = x.down {
                 l.push_str(&format!(", download-bandwidth={d}"));
+            }
+            if let Some(p) = &x.ports {
+                l.push_str(&format!(", port-hopping=\"{}\"", p.replace(',', ";")));
+                if let Some(i) = x.hop_interval {
+                    l.push_str(&format!(", port-hopping-interval={i}"));
+                }
             }
             l
         }

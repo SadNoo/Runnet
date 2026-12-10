@@ -6,10 +6,10 @@
 pub mod cc;
 pub mod proto;
 pub mod salamander;
+pub mod socket;
 
 use std::collections::HashMap;
 use std::io;
-use std::net::SocketAddr;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU16, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -26,7 +26,7 @@ use tv_config::Hysteria2Node;
 use tv_core::{Address, BoxStream, BoxUdp, Dns, Outbound, UdpSession};
 
 use crate::proto::{Defrag, addr_string, parse_udp, udp_messages};
-use crate::salamander::SalamanderSocket;
+use crate::socket::{HopSocket, Ports};
 
 const UDP_QUEUE: usize = 256;
 
@@ -62,6 +62,9 @@ pub struct Hysteria2Outbound {
     obfs: Option<Vec<u8>>,
     up_bps: u64,
     down_bps: u64,
+    /// Port hopping ranges (empty: off) and interval.
+    ports: Ports,
+    hop_interval: Duration,
     udp: bool,
     dns: Arc<Dns>,
     conn: tokio::sync::Mutex<Option<Arc<Conn>>>,
@@ -78,6 +81,10 @@ impl Hysteria2Outbound {
             Some(o) => return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("unknown obfs {o}"))),
         };
         let mbps = |v: Option<u64>| v.unwrap_or(0) * 1_000_000 / 8;
+        let ports: Ports = match &node.ports {
+            Some(p) => tv_config::parse_ports(p).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?.into(),
+            None => Arc::from([]),
+        };
         Ok(Self {
             name: node.name.clone(),
             server: node.server.clone(),
@@ -88,6 +95,8 @@ impl Hysteria2Outbound {
             obfs,
             up_bps: mbps(node.up),
             down_bps: mbps(node.down),
+            ports,
+            hop_interval: Duration::from_secs(node.hop_interval.unwrap_or(30).max(5)),
             udp: node.udp,
             dns,
             conn: tokio::sync::Mutex::new(None),
@@ -110,9 +119,6 @@ impl Hysteria2Outbound {
 
     async fn dial(&self) -> io::Result<Arc<Conn>> {
         let ip = *self.dns.lookup(&self.server).await?.first().ok_or_else(|| other("server has no address"))?;
-        let remote = SocketAddr::new(ip, self.port);
-        let bind: SocketAddr = if remote.is_ipv6() { "[::]:0" } else { "0.0.0.0:0" }.parse().unwrap();
-
         let rate = cc::Rate::default();
         let mut tc = quinn::TransportConfig::default();
         tc.congestion_controller_factory(Arc::new(cc::Factory(rate.clone())))
@@ -125,20 +131,13 @@ impl Hysteria2Outbound {
         let mut cfg = quinn::ClientConfig::new(Arc::new(crypto));
         cfg.transport_config(Arc::new(tc));
 
-        let endpoint = match &self.obfs {
-            None => Endpoint::client(bind)?,
-            Some(key) => {
-                let sock = std::net::UdpSocket::bind(bind)?;
-                sock.set_nonblocking(true)?;
-                let sock = SalamanderSocket::new(tokio::net::UdpSocket::from_std(sock)?, key);
-                Endpoint::new_with_abstract_socket(
-                    EndpointConfig::default(),
-                    None,
-                    Arc::new(sock),
-                    Arc::new(quinn::TokioRuntime),
-                )?
-            }
-        };
+        let (sock, remote) = HopSocket::new(ip, self.port, self.ports.clone(), self.hop_interval, self.obfs.clone())?;
+        let endpoint = Endpoint::new_with_abstract_socket(
+            EndpointConfig::default(),
+            None,
+            sock.clone(),
+            Arc::new(quinn::TokioRuntime),
+        )?;
         let quic = endpoint.connect_with(cfg, remote, &self.sni).map_err(other)?.await.map_err(other)?;
 
         // Authenticate with HTTP/3 POST /auth.

@@ -55,7 +55,7 @@ testv 本身以 MIT 许可证发布（见 [LICENSE](LICENSE)）。本文件列�
 | anytls-go (anytls/anytls-go) | **AnyTLS 协议**：只依据其公开协议文档 `docs/protocol.md`（认证包、帧格式、padding scheme、会话复用、v2 命令）。该仓库没有许可证文件，因此**没有阅读或使用其源代码** | 未声明 | https://github.com/anytls/anytls-go |
 | sing-box UDP-over-TCP v2 | AnyTLS 的 UDP 转发格式（`sp.v2.udp-over-tcp.arpa` + 长度前缀包），依据公开的协议说明实现；sing-box 的 anytls / vless 服务端用作互通测试对端 | GPL-3.0-or-later | https://sing-box.sagernet.org |
 | mieru (enfein/mieru) | **Mieru 协议**：依据其公开协议文档 `docs/protocol.md`，并用其官方客户端/服务端做黑盒观察（抓取线上字节、用文档中的密钥算法解密，观察会话建立、SOCKS5 请求/应答、关闭流程、UDP 封装）。**没有阅读或使用其源代码**。官方服务端 mita 只作为 CI 里的互通测试对端，从源码单独编译运行，不随本项目分发 | GPL-3.0 | https://github.com/enfein/mieru |
-| Hysteria (apernet/hysteria) | **Hysteria2 协议**：依据其协议文档 `PROTOCOL.md`（认证、TCP/UDP 消息、分片、拥塞控制协商、Salamander）。调试时参考了其服务端代码（MIT）里的 UDP 分片重组与 4096 字节 UDP 上限，Brutal 拥塞控制的思路（按目标速率和确认率设定发送量）来自该项目，代码为自行编写。官方服务端只作为互通测试对端单独编译运行 | MIT | https://github.com/apernet/hysteria |
+| Hysteria (apernet/hysteria) | **Hysteria2 协议**：依据其协议文档 `PROTOCOL.md`（认证、TCP/UDP 消息、分片、拥塞控制协商、Salamander）。调试时参考了其服务端代码（MIT）里的 UDP 分片重组与 4096 字节 UDP 上限，Brutal 拥塞控制的思路（按目标速率和确认率设定发送量）来自该项目，代码为自行编写。端口跳跃依据其文档的「Port Hopping」说明（服务端 DNAT 一段端口、客户端定时换端口），代码为自行编写。官方服务端只作为互通测试对端单独编译运行 | MIT | https://github.com/apernet/hysteria |
 | WireGuard (wireguard-apple) | 在 Network Extension 进程里查找 utun 文件描述符的方法（`getsockopt(UTUN_OPT_IFNAME)` 遍历 fd） | MIT | https://github.com/WireGuard/wireguard-apple |
 | metacubexd / zashboard | 控制 API 兼容的目标面板；菜单里「Open Dashboard」打开 metacubexd 网页版（只链接，不打包代码） | 见各自仓库 | https://github.com/MetaCubeX/metacubexd |
 | RFC 8484 / RFC 7858 / RFC 8305 | DoH、DoT、Happy Eyeballs 规范 | — | https://www.rfc-editor.org |

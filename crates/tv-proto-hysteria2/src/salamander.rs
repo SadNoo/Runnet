@@ -1,19 +1,8 @@
 //! "Salamander" obfuscation: every UDP packet is `salt(8) | payload ^
 //! BLAKE2b-256(key | salt)` (repeating the 32-byte hash).
 
-use std::fmt;
-use std::io::{self, IoSliceMut};
-use std::net::SocketAddr;
-use std::pin::Pin;
-use std::sync::Arc;
-use std::task::{Context, Poll};
-
 use blake2::digest::consts::U32;
 use blake2::{Blake2b, Digest};
-use quinn::udp::{RecvMeta, Transmit};
-use quinn::{AsyncUdpSocket, UdpPoller};
-use tokio::io::ReadBuf;
-use tokio::net::UdpSocket;
 
 const SALT: usize = 8;
 
@@ -45,71 +34,6 @@ pub fn deobfuscate(key: &[u8], buf: &mut [u8]) -> Option<usize> {
         buf[i] = buf[i + SALT] ^ m[i % 32];
     }
     Some(n)
-}
-
-/// UDP socket for quinn that applies Salamander to every packet.
-pub struct SalamanderSocket {
-    io: UdpSocket,
-    key: Vec<u8>,
-}
-
-impl fmt::Debug for SalamanderSocket {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("SalamanderSocket").field("local", &self.io.local_addr().ok()).finish()
-    }
-}
-
-impl SalamanderSocket {
-    pub fn new(io: UdpSocket, key: &[u8]) -> Self {
-        Self { io, key: key.to_vec() }
-    }
-}
-
-#[derive(Debug)]
-struct Poller(Arc<SalamanderSocket>);
-
-impl UdpPoller for Poller {
-    fn poll_writable(self: Pin<&mut Self>, cx: &mut Context) -> Poll<io::Result<()>> {
-        self.0.io.poll_send_ready(cx)
-    }
-}
-
-impl AsyncUdpSocket for SalamanderSocket {
-    fn create_io_poller(self: Arc<Self>) -> Pin<Box<dyn UdpPoller>> {
-        Box::pin(Poller(self))
-    }
-
-    fn try_send(&self, t: &Transmit) -> io::Result<()> {
-        let seg = t.segment_size.unwrap_or(t.contents.len()).max(1);
-        let mut buf = Vec::with_capacity(seg + SALT);
-        for chunk in t.contents.chunks(seg) {
-            obfuscate(&self.key, chunk, &mut buf);
-            self.io.try_send_to(&buf, t.destination)?;
-        }
-        Ok(())
-    }
-
-    fn poll_recv(
-        &self,
-        cx: &mut Context,
-        bufs: &mut [IoSliceMut<'_>],
-        meta: &mut [RecvMeta],
-    ) -> Poll<io::Result<usize>> {
-        loop {
-            let mut rb = ReadBuf::new(&mut bufs[0]);
-            let from = std::task::ready!(self.io.poll_recv_from(cx, &mut rb))?;
-            let n = rb.filled().len();
-            // Invalid (too short) packets are dropped.
-            if let Some(len) = deobfuscate(&self.key, &mut bufs[0][..n]) {
-                meta[0] = RecvMeta { addr: from, len, stride: len, ..Default::default() };
-                return Poll::Ready(Ok(1));
-            }
-        }
-    }
-
-    fn local_addr(&self) -> io::Result<SocketAddr> {
-        self.io.local_addr()
-    }
 }
 
 #[cfg(test)]

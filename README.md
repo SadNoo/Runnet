@@ -12,11 +12,12 @@
 | DNS：UDP / TCP / DoT / DoH、按域名分流、缓存、Fake-IP、DNS 劫持 | ✅ |
 | 规则：DOMAIN / DOMAIN-SUFFIX / DOMAIN-KEYWORD / IP-CIDR / GEOIP / RULE-SET / FINAL；模式 rule / global / direct；嗅探 | ✅ |
 | 策略组：select、url-test、fallback | ✅ |
-| 协议：Shadowsocks（2022 + AEAD）、mieru、VLESS（TLS / REALITY / Vision）、AnyTLS、Hysteria2，均含 UDP | ✅ 和官方实现做互通测试 |
+| 协议：Shadowsocks（2022 + AEAD）、mieru、VLESS（TLS / REALITY / Vision）、AnyTLS、Hysteria2（含端口跳跃），均含 UDP | ✅ 和官方实现做互通测试 |
 | 配置导入导出：Clash / mihomo、Surge、sing-box、分享链接（[说明](docs/CONVERT.md)） | ✅ |
 | 控制 API（兼容 Clash，可用 metacubexd / zashboard） | ✅ |
 | macOS 菜单栏 App + Network Extension | ✅ 已写完，CI 编译；需要在你的 Mac 上签名并实测 |
-| Hysteria2 端口跳跃、Tailscale | 计划中 |
+| Hysteria2 端口跳跃 | ✅ |
+| Tailscale | 计划中 |
 
 完整计划见 [docs/ROADMAP.md](docs/ROADMAP.md)，设计说明见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 
