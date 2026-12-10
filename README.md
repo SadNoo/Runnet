@@ -1,6 +1,6 @@
 # Runnet
 
-自研代理工具：对标 Surge 的使用体验，**内核自研**（Rust）。先做 macOS，各平台共用同一份配置，可以和 Surge / Clash / sing-box 的配置互相导入导出。
+自研代理工具：对标 Surge 的使用体验，**内核自研**（Rust）。先做 macOS（只支持 Apple 芯片的 Mac），各平台共用同一份配置，可以和 Surge / Clash / sing-box 的配置互相导入导出。
 
 > 个人自用项目，持续开发中。协议一个一个地实现，每个都通过互通测试后才算完成。
 

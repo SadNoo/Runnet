@@ -32,7 +32,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-darwin, x86_64-apple-darwin
+          targets: aarch64-apple-darwin
       - uses: Swatinem/rust-cache@v2
       - run: brew install xcodegen
       - name: Generate project
@@ -47,6 +47,8 @@ jobs:
           xcodebuild -project Runnet.xcodeproj -target Runnet -configuration Debug \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build | tail -40
           test -d build/Debug/Runnet.app/Contents/Library/SystemExtensions/*.systemextension
+          # Apple silicon only.
+          test "$(lipo -archs build/Debug/Runnet.app/Contents/MacOS/Runnet)" = arm64
 
   tun-linux:
     # Real TUN device end to end (needs root): DNS hijack, fake-ip, TCP, UDP, REJECT.

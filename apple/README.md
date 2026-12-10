@@ -24,6 +24,8 @@ apple/
 
 ## 构建步骤
 
+只支持 Apple 芯片（M 系列）的 Mac，不支持 Intel Mac。
+
 需要：Xcode 15 及以上、付费的 Apple Developer 账号、Rust（rustup）、XcodeGen。
 
 ```bash
