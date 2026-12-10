@@ -32,6 +32,8 @@ pub struct ConnInfo {
     pub target: Address,
     pub rule: String,
     pub chain: Vec<String>,
+    /// Executable of the owning process, when a process rule looked it up.
+    pub process: Option<String>,
     pub start: SystemTime,
     pub up: AtomicU64,
     pub down: AtomicU64,
@@ -83,6 +85,7 @@ pub struct NewConn {
     pub target: Address,
     pub rule: String,
     pub chain: Vec<String>,
+    pub process: Option<String>,
 }
 
 impl Tracker {
@@ -95,6 +98,7 @@ impl Tracker {
             target: c.target,
             rule: c.rule,
             chain: c.chain,
+            process: c.process,
             start: SystemTime::now(),
             up: AtomicU64::new(0),
             down: AtomicU64::new(0),

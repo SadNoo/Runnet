@@ -6,6 +6,7 @@ edition = "2024"
 [dependencies]
 async-trait = "0.1.92"
 bytes = "1.12.2"
+flate2 = "1.1"
 futures-util = { version = "0.3.34", default-features = false, features = ["sink", "std"] }
 hickory-proto = { version = "0.26.4", default-features = false, features = ["std"] }
 http = "1.5.0"

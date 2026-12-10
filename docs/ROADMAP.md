@@ -31,7 +31,9 @@
 
 - [x] url-test / fallback 组，定时延迟测试，连接失败时立刻切换
 - [x] GEOIP（MaxMind mmdb，内置 LAN）、RULE-SET（Surge list / Clash classical / domain / ipcidr，含 YAML payload），远程下载 + 缓存 + 定时刷新
-- [ ] PROCESS-NAME、二进制规则集（.srs / .mrs）导入
+- [x] PROCESS-NAME / PROCESS-PATH（macOS 用 libproc、Linux 用 /proc 查找连接所属进程，只在用到进程规则时查找）
+- [x] sing-box 二进制规则集 `.srs`（v1–v4）直接当 RULE-SET 用；`tv rule-set FILE` 可把它转成文本
+- [ ] mihomo 二进制规则集 `.mrs`
 - [x] TLS SNI / HTTP Host 嗅探（TUN 模式下直接连 IP 的流量也能按域名分流）
 - [x] 自研 SS AEAD / 2022 实现（TCP + UDP + 多用户身份头），替换 shadowsocks crate
 - [ ] 不断开连接的配置热重载

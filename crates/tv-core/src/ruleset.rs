@@ -1,5 +1,6 @@
 //! Compiled rule sets: fast membership tests for large lists (tens of
-//! thousands of domains / CIDRs), loaded from Surge / Clash style files.
+//! thousands of domains / CIDRs), loaded from Surge / Clash style files or
+//! sing-box binary `.srs` files (see [`crate::srs`]).
 
 use std::collections::HashSet;
 use std::net::IpAddr;
@@ -12,7 +13,12 @@ pub struct RuleSetData {
     exact: HashSet<String>,
     /// Matches the domain itself and every subdomain.
     suffix: HashSet<String>,
+    /// Matches subdomains only (sing-box `.example.com`).
+    subdomains: HashSet<String>,
     keywords: Vec<String>,
+    /// PROCESS-NAME entries, lowercased.
+    process_names: HashSet<String>,
+    process_paths: HashSet<String>,
     /// Sorted, merged, inclusive ranges.
     v4: Vec<(u32, u32)>,
     v6: Vec<(u128, u128)>,
@@ -23,6 +29,15 @@ pub struct RuleSetData {
 impl RuleSetData {
     /// Parses a rule set. A Clash YAML file (`payload:` list) is detected
     /// automatically; otherwise one entry per line.
+    /// A rule set file: sing-box binary (detected by its magic), else text.
+    pub fn load(bytes: &[u8], behavior: Behavior) -> Result<RuleSetData, String> {
+        if crate::srs::is_srs(bytes) {
+            return crate::srs::decode(bytes);
+        }
+        let text = std::str::from_utf8(bytes).map_err(|_| "rule set is neither text nor a .srs file".to_string())?;
+        RuleSetData::parse(text, behavior)
+    }
+
     pub fn parse(text: &str, behavior: Behavior) -> Result<RuleSetData, String> {
         let lines = yaml_payload(text).unwrap_or_else(|| text.lines().map(str::to_string).collect());
         let mut set = RuleSetData::default();
@@ -43,6 +58,8 @@ impl RuleSetData {
                     }
                     Some(RuleKind::DomainKeyword(k)) => set.keywords.push(k),
                     Some(RuleKind::IpCidr { net, .. }) => nets.push(net),
+                    Some(RuleKind::ProcessName(n)) => set.add_process_name(&n),
+                    Some(RuleKind::ProcessPath(p)) => set.add_process_path(&p),
                     _ => set.skipped += 1,
                 },
                 Behavior::Domain => {
@@ -66,6 +83,91 @@ impl RuleSetData {
         Ok(set)
     }
 
+    pub(crate) fn add_exact(&mut self, d: String) {
+        self.exact.insert(d);
+    }
+
+    pub(crate) fn add_suffix(&mut self, d: String) {
+        self.suffix.insert(d);
+    }
+
+    pub(crate) fn add_subdomains(&mut self, d: String) {
+        self.subdomains.insert(d);
+    }
+
+    /// Fold "exact + subdomains" of one name into a suffix (sing-box v1
+    /// stores plain suffixes that way) and drop entries a suffix covers.
+    pub(crate) fn normalize_domains(&mut self) {
+        let both: Vec<String> = self.exact.intersection(&self.subdomains).cloned().collect();
+        for d in both {
+            self.exact.remove(&d);
+            self.subdomains.remove(&d);
+            self.suffix.insert(d);
+        }
+        let suffix = &self.suffix;
+        self.exact.retain(|d| !suffix.contains(d));
+        self.subdomains.retain(|d| !suffix.contains(d));
+    }
+
+    pub(crate) fn add_keyword(&mut self, k: String) {
+        self.keywords.push(k);
+    }
+
+    pub(crate) fn add_process_name(&mut self, n: &str) {
+        let n = n.to_ascii_lowercase();
+        self.process_names.insert(n.strip_suffix(".exe").map(str::to_string).unwrap_or(n));
+    }
+
+    pub(crate) fn add_process_path(&mut self, p: &str) {
+        self.process_paths.insert(p.to_string());
+    }
+
+    /// Adds inclusive address ranges (v4 and v6 mixed) to the CIDR list.
+    pub(crate) fn add_ranges(&mut self, v4: Vec<(u32, u32)>, v6: Vec<(u128, u128)>) {
+        self.v4.extend(v4);
+        self.v6.extend(v6);
+        self.v4 = merge(std::mem::take(&mut self.v4));
+        self.v6 = merge(std::mem::take(&mut self.v6));
+    }
+
+    pub fn has_process_rules(&self) -> bool {
+        !self.process_names.is_empty() || !self.process_paths.is_empty()
+    }
+
+    pub fn matches_process(&self, p: &crate::process::ProcessInfo) -> bool {
+        let name = p.name().to_ascii_lowercase();
+        let name = name.strip_suffix(".exe").unwrap_or(&name);
+        self.process_names.contains(name) || self.process_paths.contains(&p.path)
+    }
+
+    /// Classical text lines for the contents (`tv rule-set dump`).
+    pub fn to_lines(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        let sorted = |s: &HashSet<String>| {
+            let mut v: Vec<&String> = s.iter().collect();
+            v.sort();
+            v.into_iter().cloned().collect::<Vec<_>>()
+        };
+        out.extend(sorted(&self.exact).into_iter().map(|d| format!("DOMAIN,{d}")));
+        out.extend(sorted(&self.suffix).into_iter().map(|d| format!("DOMAIN-SUFFIX,{d}")));
+        // Clash `+.` / Surge have no "subdomains only"; DOMAIN-WILDCARD is closest.
+        out.extend(sorted(&self.subdomains).into_iter().map(|d| format!("DOMAIN-WILDCARD,*.{d}")));
+        out.extend(self.keywords.iter().map(|k| format!("DOMAIN-KEYWORD,{k}")));
+        for &(a, b) in &self.v4 {
+            for net in ipnet::Ipv4Subnets::new(a.into(), b.into(), 0) {
+                out.push(format!("IP-CIDR,{net}"));
+            }
+        }
+        for &(a, b) in &self.v6 {
+            for net in ipnet::Ipv6Subnets::new(a.into(), b.into(), 0) {
+                out.push(format!("IP-CIDR6,{net}"));
+            }
+        }
+        out.extend(sorted(&self.process_names).into_iter().map(|n| format!("PROCESS-NAME,{n}")));
+        out.extend(sorted(&self.process_paths).into_iter().map(|p| format!("PROCESS-PATH,{p}")));
+        out
+    }
+
     fn set_nets(&mut self, nets: Vec<IpNet>) {
         let mut v4 = Vec::new();
         let mut v6 = Vec::new();
@@ -84,7 +186,14 @@ impl RuleSetData {
     }
 
     pub fn len(&self) -> usize {
-        self.exact.len() + self.suffix.len() + self.keywords.len() + self.v4.len() + self.v6.len()
+        self.exact.len()
+            + self.suffix.len()
+            + self.subdomains.len()
+            + self.keywords.len()
+            + self.v4.len()
+            + self.v6.len()
+            + self.process_names.len()
+            + self.process_paths.len()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -97,14 +206,16 @@ impl RuleSetData {
         }
         // Check `host` and each parent: a.b.example.com, b.example.com, example.com, com.
         let mut h = host;
+        let mut is_parent = false;
         loop {
-            if self.suffix.contains(h) {
+            if self.suffix.contains(h) || (is_parent && self.subdomains.contains(h)) {
                 return true;
             }
             match h.find('.') {
                 Some(i) => h = &h[i + 1..],
                 None => break,
             }
+            is_parent = true;
         }
         self.keywords.iter().any(|k| host.contains(k.as_str()))
     }

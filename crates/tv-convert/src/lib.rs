@@ -189,8 +189,22 @@ impl RuleLine {
 }
 
 /// Rule types we can run. The rest is skipped with a warning.
-pub(crate) const RULE_TYPES: [&str; 7] =
-    ["DOMAIN", "DOMAIN-SUFFIX", "DOMAIN-KEYWORD", "IP-CIDR", "IP-CIDR6", "GEOIP", "RULE-SET"];
+pub(crate) const RULE_TYPES: [&str; 9] = [
+    "DOMAIN",
+    "DOMAIN-SUFFIX",
+    "DOMAIN-KEYWORD",
+    "IP-CIDR",
+    "IP-CIDR6",
+    "GEOIP",
+    "RULE-SET",
+    "PROCESS-NAME",
+    "PROCESS-PATH",
+];
+
+/// A rule set in sing-box's binary format (by file name).
+pub(crate) fn is_srs(rs: &tv_config::RuleSetConfig) -> bool {
+    rs.url.as_deref().or(rs.path.as_deref()).is_some_and(|s| s.split(['?', '#']).next().unwrap_or(s).ends_with(".srs"))
+}
 
 /// What an importer builds; [`Draft::finish`] fixes names and references.
 pub(crate) struct Draft {

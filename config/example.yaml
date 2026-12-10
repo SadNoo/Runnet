@@ -112,8 +112,11 @@ groups:
 
 # 规则集：本地文件或远程下载（经指定出站下载，缓存在数据目录，定时刷新）
 # behavior：classical（Surge/Clash 的一行一条 TYPE,VALUE）、domain（+.example.com）、ipcidr
+# sing-box 的二进制规则集（.srs）按文件内容自动识别，不用管 behavior；
+# 可以用 `tv rule-set 文件.srs` 看里面有什么（含逻辑规则等用不上的条目会被跳过）
 rule-sets:
   # ads: { url: "https://example.com/reject.list", behavior: classical, interval: 86400, via: DIRECT }
+  # geosite-cn: { url: "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-cn.srs" }
   # cn-ip: { path: cn-ip.txt, behavior: ipcidr }
 
 # GeoIP 数据库（GEOIP,CN 这类规则用）。默认从 Loyalsoldier/geoip 下载 Country.mmdb；
@@ -131,6 +134,8 @@ rules:
   - "IP-CIDR,192.168.0.0/16,DIRECT,no-resolve"   # no-resolve：域名请求不为这条规则做 DNS 解析
   - "IP-CIDR,10.0.0.0/8,DIRECT,no-resolve"
   # - "RULE-SET,ads,REJECT"
+  # - "PROCESS-NAME,Telegram,Proxy"              # 按发起连接的进程名（macOS / Linux），不区分大小写
+  # - "PROCESS-PATH,/usr/bin/curl,DIRECT"         # 按进程完整路径
   - "GEOIP,LAN,DIRECT,no-resolve"
   - "GEOIP,CN,DIRECT"                            # 需要 GeoIP 数据库（首次运行后台自动下载）
   - "FINAL,Proxy"                                # 兜底规则，必须放最后（省略时默认 DIRECT）

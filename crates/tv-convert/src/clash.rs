@@ -650,6 +650,10 @@ pub fn export(cfg: &Config, w: &mut Warnings) -> String {
     if !cfg.rule_sets.is_empty() {
         let mut rp = Mapping::new();
         for (name, rs) in &cfg.rule_sets {
+            if crate::is_srs(rs) {
+                w.add(format!("dropped rule set `{name}`: Clash / mihomo cannot read sing-box .srs files"));
+                continue;
+            }
             let behavior = match rs.behavior {
                 Behavior::Classical => "classical",
                 Behavior::Domain => "domain",
@@ -679,11 +683,18 @@ pub fn export(cfg: &Config, w: &mut Warnings) -> String {
             }
             rp.insert(name.as_str().into(), map(f));
         }
-        top.push(("rule-providers", Value::Mapping(rp)));
+        if !rp.is_empty() {
+            top.push(("rule-providers", Value::Mapping(rp)));
+        }
     }
+    let srs_sets: Vec<&String> = cfg.rule_sets.iter().filter(|(_, rs)| crate::is_srs(rs)).map(|(n, _)| n).collect();
     let rules: Vec<String> = cfg
         .rules
         .iter()
+        .filter(|r| match tv_config::Rule::parse(r).map(|r| r.kind) {
+            Ok(tv_config::RuleKind::RuleSet { name, .. }) => !srs_sets.contains(&&name),
+            _ => true,
+        })
         .map(|r| match r.split_once(',') {
             Some((t, rest)) if t.eq_ignore_ascii_case("FINAL") => format!("MATCH,{rest}"),
             _ => r.clone(),

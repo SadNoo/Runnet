@@ -12,8 +12,9 @@ use crate::address::Address;
 use crate::dns::Dns;
 use crate::group::{DelayHistory, Selector, Strategy, TestSettings, TestedGroup};
 use crate::outbound::{BoxStream, Direct, Outbound, Reject};
+use crate::process::Network;
 use crate::providers::Providers;
-use crate::router::Router;
+use crate::router::{Router, Source};
 use crate::stats::{ConnInfo, CountingStream, CountingUdp, NewConn, Tracker};
 use crate::udp::BoxUdp;
 
@@ -222,12 +223,23 @@ impl Engine {
 
     /// Which outbound `target` goes to, and the rule that decided it.
     pub async fn route(&self, target: &Address) -> (Arc<dyn Outbound>, String) {
+        let (o, rule, _) = self.route_from(target, None).await;
+        (o, rule)
+    }
+
+    /// Like [`Engine::route`] with the connection's source (for process
+    /// rules); also returns the owning process if one was looked up.
+    pub async fn route_from(
+        &self,
+        target: &Address,
+        source: Option<Source>,
+    ) -> (Arc<dyn Outbound>, String, Option<String>) {
         match self.mode() {
-            Mode::Direct => (self.outbounds["DIRECT"].clone(), "MODE-DIRECT".into()),
-            Mode::Global => (self.outbounds[GLOBAL].clone(), "MODE-GLOBAL".into()),
+            Mode::Direct => (self.outbounds["DIRECT"].clone(), "MODE-DIRECT".into(), None),
+            Mode::Global => (self.outbounds[GLOBAL].clone(), "MODE-GLOBAL".into(), None),
             Mode::Rule => {
-                let decision = self.router.route(target, &*self.dns).await;
-                (self.outbounds[decision.target].clone(), decision.rule)
+                let d = self.router.route_from(target, source, &*self.dns).await;
+                (self.outbounds[d.target].clone(), d.rule, d.process)
             }
         }
     }
@@ -235,7 +247,8 @@ impl Engine {
     /// Route a new UDP flow by its first packet's `target`.
     pub async fn connect_udp(&self, source: SocketAddr, inbound: &str, target: &Address) -> io::Result<UdpFlow> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
-        let (outbound, rule) = self.route(target).await;
+        let src = Source { addr: source, network: Network::Udp };
+        let (outbound, rule, process) = self.route_from(target, Some(src)).await;
         let chain = outbound.resolve_chain();
         let via = chain.join(" -> ");
         match outbound.connect_udp(target).await {
@@ -249,6 +262,7 @@ impl Engine {
                     target: target.clone(),
                     rule,
                     chain,
+                    process,
                 });
                 let info = guard.info.clone();
                 Ok(UdpFlow { id, session: Arc::new(CountingUdp::new(session, guard)), info })
@@ -274,7 +288,8 @@ impl Engine {
         dial: &Address,
     ) -> io::Result<Connection> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
-        let (outbound, rule) = self.route(route).await;
+        let src = Source { addr: source, network: Network::Tcp };
+        let (outbound, rule, process) = self.route_from(route, Some(src)).await;
         let chain = outbound.resolve_chain();
         let via = chain.join(" -> ");
         let target = route;
@@ -289,6 +304,7 @@ impl Engine {
                     target: target.clone(),
                     rule,
                     chain,
+                    process,
                 });
                 let info = guard.info.clone();
                 Ok(Connection { id, stream: Box::new(CountingStream::new(stream, guard)), info })

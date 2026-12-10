@@ -50,6 +50,15 @@ enum Cmd {
         #[arg(long)]
         merge_into: Option<PathBuf>,
     },
+    /// Print a rule set (text, Clash YAML or sing-box `.srs`) as classical
+    /// rule lines, to check what testv will match.
+    RuleSet {
+        /// Rule set file.
+        file: PathBuf,
+        /// How text lines are read: classical, domain or ipcidr.
+        #[arg(long, default_value = "classical")]
+        behavior: String,
+    },
 }
 
 fn load(path: &PathBuf) -> Result<Validated> {
@@ -63,6 +72,19 @@ async fn main() -> Result<()> {
     match cli.cmd {
         Cmd::Schema => {
             println!("{}", serde_json::to_string_pretty(&tv_config::json_schema())?);
+            Ok(())
+        }
+        Cmd::RuleSet { file, behavior } => {
+            let behavior: tv_config::Behavior = serde_yaml_ng::from_str(&behavior)
+                .with_context(|| format!("unknown behavior `{behavior}` (classical, domain or ipcidr)"))?;
+            let bytes = std::fs::read(&file).with_context(|| format!("reading {}", file.display()))?;
+            let set = tv_core::ruleset::RuleSetData::load(&bytes, behavior).map_err(anyhow::Error::msg)?;
+            for line in set.to_lines() {
+                println!("{line}");
+            }
+            if set.skipped > 0 {
+                eprintln!("skipped {} unsupported rule(s)", set.skipped);
+            }
             Ok(())
         }
         Cmd::Convert { input, output, from, to, merge_into } => {

@@ -4,7 +4,9 @@
 use std::collections::{HashMap, HashSet};
 
 use serde_json::{Map, Value, json};
-use tv_config::{Config, FakeIp, Group, MixedInbound, Node, RuleKind, SelectGroup, TestGroup, TlsConfig};
+use tv_config::{
+    Config, FakeIp, Group, MixedInbound, Node, RuleKind, RuleSetConfig, SelectGroup, TestGroup, TlsConfig,
+};
 
 use crate::util::{self, fmt_duration, parse_duration_secs};
 use crate::{Draft, Error, RuleLine, Warnings, defaults};
@@ -147,21 +149,37 @@ pub fn import(text: &str) -> Result<Draft, Error> {
 
     // Route.
     let route = obj(root, "route");
-    let mut geo_sets: HashMap<String, String> = HashMap::new();
+    let mut sets = RuleSets::default();
     if let Some(r) = route {
         for rs in arr(r, "rule_set") {
             let tag = s(rs, "tag").unwrap_or_default();
-            match geoip_code(&tag, s(rs, "url").as_deref()) {
-                Some(code) => {
-                    geo_sets.insert(tag, code);
-                }
-                None => d.warn.add(format!(
-                    "rule set `{tag}`: sing-box rule set formats (.srs / JSON) are not supported; its rules were dropped"
-                )),
+            if let Some(code) = geoip_code(&tag, s(rs, "url").as_deref()) {
+                sets.geo.insert(tag, code);
+                continue;
             }
+            let binary = s(rs, "format").as_deref() == Some("binary")
+                || [s(rs, "url"), s(rs, "path")].iter().flatten().any(|u| u.ends_with(".srs"));
+            let ty = s(rs, "type").unwrap_or_else(|| "remote".into());
+            if !binary || !(ty == "remote" || ty == "local") {
+                d.warn.add(format!(
+                    "rule set `{tag}`: only binary (.srs) rule sets can be read, not {ty} / source ones; its rules were dropped"
+                ));
+                continue;
+            }
+            let mut cfg: RuleSetConfig = crate::defaults("{}");
+            if ty == "remote" {
+                let Some(url) = s(rs, "url") else { continue };
+                cfg.url = Some(url);
+            } else {
+                let Some(path) = s(rs, "path") else { continue };
+                cfg.path = Some(path);
+            }
+            let name = crate::util::unique(&tag, &|n| d.cfg.rule_sets.contains_key(n));
+            d.cfg.rule_sets.insert(name.clone(), cfg);
+            sets.named.insert(tag, name);
         }
         for rule in arr(r, "rules") {
-            route_rule(rule, &geo_sets, &mut d);
+            route_rule(rule, &sets, &mut d);
         }
     }
     let fin = route.and_then(|r| s(r, "final")).or(first_tag);
@@ -275,8 +293,17 @@ fn outbound(o: &Obj, w: &mut Warnings) -> Result<Node, String> {
 /// Condition keys we can express (OR-ed together, like sing-box does).
 const RULE_KEYS: [&str; 7] =
     ["domain", "domain_suffix", "domain_keyword", "ip_cidr", "ip_is_private", "rule_set", "geoip"];
+/// Process keys: their own group (AND-ed with the one above by sing-box).
+const PROCESS_KEYS: [&str; 2] = ["process_name", "process_path"];
 
-fn route_rule(r: &Obj, geo: &HashMap<String, String>, d: &mut Draft) {
+/// sing-box rule set tags we imported: GeoIP lists, and rule sets.
+#[derive(Default)]
+struct RuleSets {
+    geo: HashMap<String, String>,
+    named: HashMap<String, String>,
+}
+
+fn route_rule(r: &Obj, sets: &RuleSets, d: &mut Draft) {
     let action = s(r, "action").unwrap_or_else(|| "route".into());
     let target = match action.as_str() {
         "route" => match s(r, "outbound") {
@@ -300,8 +327,24 @@ fn route_rule(r: &Obj, geo: &HashMap<String, String>, d: &mut Draft) {
     }
     let extra: Vec<&String> = r
         .keys()
-        .filter(|k| !RULE_KEYS.contains(&k.as_str()) && !["outbound", "action"].contains(&k.as_str()))
+        .filter(|k| {
+            !RULE_KEYS.contains(&k.as_str())
+                && !PROCESS_KEYS.contains(&k.as_str())
+                && !["outbound", "action"].contains(&k.as_str())
+        })
         .collect();
+    let has_dest = r.keys().any(|k| RULE_KEYS.contains(&k.as_str()));
+    let has_process = r.keys().any(|k| PROCESS_KEYS.contains(&k.as_str()));
+    if has_dest && has_process {
+        d.warn.add("skipped route rules matching on both destination and process");
+        return;
+    }
+    for v in list(r, "process_name") {
+        d.rules.push(RuleLine::new("PROCESS-NAME", &v, &target, false));
+    }
+    for v in list(r, "process_path") {
+        d.rules.push(RuleLine::new("PROCESS-PATH", &v, &target, false));
+    }
     if !extra.is_empty() {
         d.warn.add(format!(
             "skipped route rules matching on {}",
@@ -330,8 +373,10 @@ fn route_rule(r: &Obj, geo: &HashMap<String, String>, d: &mut Draft) {
         d.rules.push(RuleLine::new("GEOIP", &code, &target, true));
     }
     for tag in list(r, "rule_set") {
-        if let Some(code) = geo.get(&tag) {
+        if let Some(code) = sets.geo.get(&tag) {
             d.rules.push(RuleLine::new("GEOIP", code, &target, true));
+        } else if let Some(name) = sets.named.get(&tag) {
+            d.rules.push(RuleLine::new("RULE-SET", name, &target, true));
         }
     }
 }
@@ -685,10 +730,33 @@ pub fn export(cfg: &Config, w: &mut Warnings) -> String {
                 }
                 ("rule_set", json!([tag]), *no_resolve)
             }
-            RuleKind::RuleSet { name, .. } => {
-                w.add(format!("dropped rule set `{name}`: sing-box cannot read text rule lists"));
-                continue;
+            RuleKind::RuleSet { name, no_resolve } => {
+                let Some(rs) = cfg.rule_sets.get(name).filter(|rs| crate::is_srs(rs)) else {
+                    w.add(format!("dropped rule set `{name}`: sing-box cannot read text rule lists"));
+                    continue;
+                };
+                if geo_added.insert(name.clone()) {
+                    let mut def = json!({ "tag": name, "format": "binary" });
+                    match (&rs.url, &rs.path) {
+                        (Some(u), _) => {
+                            def["type"] = "remote".into();
+                            def["url"] = u.as_str().into();
+                            if rs.via != "DIRECT" {
+                                def["download_detour"] = rs.via.as_str().into();
+                            }
+                        }
+                        (None, Some(p)) => {
+                            def["type"] = "local".into();
+                            def["path"] = p.as_str().into();
+                        }
+                        _ => continue,
+                    }
+                    rule_sets.push(def);
+                }
+                ("rule_set", json!([name]), *no_resolve)
             }
+            RuleKind::ProcessName(n) => ("process_name", json!([n]), true),
+            RuleKind::ProcessPath(p) => ("process_path", json!([p]), true),
             RuleKind::Final => {
                 if rule.target == "REJECT" {
                     w.add("FINAL,REJECT exported as a final reject rule");

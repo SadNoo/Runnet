@@ -63,6 +63,7 @@ fn clash_import() {
             "DOMAIN,ad.example.com,REJECT",
             "DOMAIN-KEYWORD,openai,US reality",
             "RULE-SET,apple,DIRECT",
+            "PROCESS-NAME,curl,DIRECT",
             "IP-CIDR,192.168.0.0/16,DIRECT,no-resolve",
             "IP-CIDR6,fc00::/7,DIRECT",
             "RULE-SET,cncidr,DIRECT,no-resolve",
@@ -90,7 +91,6 @@ fn clash_import() {
         "ss plugins",
         "transport `ws`",
         "type `vmess`",
-        "PROCESS-NAME",
         "GEOSITE",
         "DST-PORT",
         "mrs",
@@ -126,6 +126,7 @@ fn surge_import() {
             "RULE-SET,chinamax,DIRECT",
             "RULE-SET,reject,REJECT",
             "GEOIP,LAN,DIRECT",
+            "PROCESS-NAME,curl,DIRECT",
             "IP-CIDR,10.0.0.0/8,DIRECT,no-resolve",
             "GEOIP,CN,DIRECT",
             "FINAL,Proxy",
@@ -135,7 +136,7 @@ fn surge_import() {
     assert_eq!(c.dns.servers[0].address, "https://dns.alidns.com/dns-query");
     assert!(c.dns.servers[0].bootstrap.is_some());
     assert_eq!(c.dns.hosts.len(), 1);
-    for needle in ["rc4-md5", "snell", "trojan", "policy-path", "SYSTEM", "PROCESS-NAME", "USER-AGENT", "[MITM]"] {
+    for needle in ["rc4-md5", "snell", "trojan", "policy-path", "SYSTEM", "USER-AGENT", "[MITM]"] {
         assert!(has_warning(w, needle), "missing warning `{needle}` in {w:#?}");
     }
 }
@@ -160,10 +161,12 @@ fn sing_box_import() {
             "DOMAIN-KEYWORD,ads,REJECT",
             "GEOIP,LAN,DIRECT,no-resolve",
             "IP-CIDR,10.0.0.0/8,DIRECT,no-resolve",
+            "RULE-SET,geosite-cn,DIRECT,no-resolve",
             "GEOIP,CN,DIRECT,no-resolve",
             "FINAL,proxy",
         ]
     );
+    assert!(c.rule_sets["geosite-cn"].url.as_deref().unwrap().ends_with("geosite-cn.srs"));
     assert_eq!(c.general.mixed.as_ref().unwrap().port, 2080);
     assert_eq!(c.tun.as_ref().unwrap().mtu, 9000);
     assert!(c.dns.fake_ip.is_some());
@@ -172,7 +175,7 @@ fn sing_box_import() {
     assert_eq!((g.address.as_str(), g.bootstrap.as_deref()), ("tls://dns.google", Some("local")));
     assert_eq!(c.dns.servers[0].sni.as_deref(), Some("dns.alidns.com"));
     assert_eq!(c.dns.strategy, tv_config::Strategy::Ipv4Only);
-    for needle in ["transports", "type `trojan`", "geosite-cn", "port", "logical", "dropped rules for unknown target"] {
+    for needle in ["transports", "type `trojan`", "port", "logical", "dropped rules for unknown target"] {
         assert!(has_warning(w, needle), "missing warning `{needle}` in {w:#?}");
     }
 }
@@ -371,4 +374,36 @@ fn clash_mieru_udp_transport() {
     assert!(out.contains("transport: UDP"), "{out}");
     let bad = y.replace("UDP", "QUIC");
     assert!(matches!(import(&bad, Some(Format::Clash)), Err(Error::Empty)));
+}
+
+#[test]
+fn process_rules_and_srs_sets() {
+    let tv = "version: 1\nrule-sets:\n  geo: { url: \"https://example.com/geosite-cn.srs\" }\n  txt: { url: \"https://example.com/a.list\" }\n\
+rules:\n  - \"PROCESS-NAME,curl,DIRECT\"\n  - \"PROCESS-PATH,/usr/bin/wget,DIRECT\"\n  - \"RULE-SET,geo,DIRECT\"\n  - \"RULE-SET,txt,DIRECT\"\n  - \"FINAL,DIRECT\"\n";
+    let c = import(tv, Some(Format::Tv)).unwrap().value;
+
+    // sing-box: process keys, binary rule set kept, text list dropped.
+    let out = export(&c, Format::SingBox).unwrap();
+    let j: serde_json::Value = serde_json::from_str(&out.value).unwrap();
+    let rules = j["route"]["rules"].as_array().unwrap();
+    assert!(rules.iter().any(|r| r["process_name"] == serde_json::json!(["curl"])));
+    assert!(rules.iter().any(|r| r["process_path"] == serde_json::json!(["/usr/bin/wget"])));
+    assert!(rules.iter().any(|r| r["rule_set"] == serde_json::json!(["geo"])));
+    let sets = j["route"]["rule_set"].as_array().unwrap();
+    assert_eq!(sets.len(), 1);
+    assert_eq!((sets[0]["format"].as_str(), sets[0]["type"].as_str()), (Some("binary"), Some("remote")));
+    assert!(has_warning(&out.warnings, "txt"));
+    // ... and back.
+    let back = import(&out.value, Some(Format::SingBox)).unwrap().value;
+    for r in ["PROCESS-NAME,curl,DIRECT", "PROCESS-PATH,/usr/bin/wget,DIRECT", "RULE-SET,geo,DIRECT,no-resolve"] {
+        assert!(back.rules.contains(&r.to_string()), "{r} in {:?}", back.rules);
+    }
+
+    // Clash keeps process rules, drops the .srs set; Surge folds the path.
+    let clash = export(&c, Format::Clash).unwrap();
+    assert!(clash.value.contains("PROCESS-PATH,/usr/bin/wget,DIRECT"));
+    assert!(!clash.value.contains("RULE-SET,geo,") && has_warning(&clash.warnings, ".srs"));
+    let surge = export(&c, Format::Surge).unwrap();
+    assert!(surge.value.contains("PROCESS-NAME,/usr/bin/wget,DIRECT"));
+    assert!(has_warning(&surge.warnings, ".srs"));
 }

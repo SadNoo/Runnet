@@ -417,6 +417,10 @@ pub fn export(cfg: &Config, w: &mut Warnings) -> String {
                     w.add(format!("dropped rule set `{name}`: Surge needs a URL (local path)"));
                     continue;
                 };
+                if crate::is_srs(rs) {
+                    w.add(format!("dropped rule set `{name}`: Surge cannot read sing-box .srs files"));
+                    continue;
+                }
                 if url.ends_with(".yaml") || url.ends_with(".yml") {
                     w.add(format!("rule set `{name}` is a Clash YAML list; Surge only reads plain-text lists"));
                 }
@@ -433,6 +437,8 @@ pub fn export(cfg: &Config, w: &mut Warnings) -> String {
                 format!("RULE-SET,LAN,{}{}", rule.target, nr(*no_resolve))
             }
             RuleKind::Final => format!("FINAL,{},dns-failed", rule.target),
+            // Surge takes a full path in PROCESS-NAME.
+            RuleKind::ProcessPath(p) => format!("PROCESS-NAME,{p},{}", rule.target),
             _ => r.clone(),
         };
         out.push_str(&line);

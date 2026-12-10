@@ -1,11 +1,12 @@
 //! Ordered, first-match-wins rule evaluation.
 
-use std::net::IpAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 
 use tv_config::{Rule, RuleKind};
 
 use crate::address::Address;
+use crate::process::{Network, ProcessInfo};
 use crate::providers::Providers;
 
 /// Result of matching: which rule fired and where the traffic goes.
@@ -14,11 +15,24 @@ pub struct RouteDecision<'a> {
     pub target: &'a str,
     /// Human readable rule, for logs.
     pub rule: String,
+    /// Executable path of the owning process, if a process rule looked it up.
+    pub process: Option<String>,
 }
+
+/// Where a connection comes from: the app socket's local address.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Source {
+    pub addr: SocketAddr,
+    pub network: Network,
+}
+
+/// Finds the process owning a local socket (blocking).
+pub type ProcessLookup = fn(Network, SocketAddr) -> Option<ProcessInfo>;
 
 pub struct Router {
     rules: Vec<Rule>,
     providers: Option<Arc<Providers>>,
+    lookup: ProcessLookup,
 }
 
 /// Resolves a domain to IPs when an IP rule needs it.
@@ -44,10 +58,50 @@ impl Router {
     /// Router whose RULE-SET / GEOIP rules read from `providers`.
     pub fn with_providers(rules: Vec<Rule>, providers: Option<Arc<Providers>>) -> Self {
         debug_assert!(matches!(rules.last(), Some(Rule { kind: RuleKind::Final, .. })));
-        Self { rules, providers }
+        Self { rules, providers, lookup: crate::process::find }
+    }
+
+    /// Replaces the process lookup (tests).
+    pub fn with_process_lookup(mut self, lookup: ProcessLookup) -> Self {
+        self.lookup = lookup;
+        self
+    }
+
+    /// Whether any rule (or rule set) may need the owning process.
+    pub fn uses_process(&self) -> bool {
+        self.rules.iter().any(|r| match &r.kind {
+            RuleKind::ProcessName(_) | RuleKind::ProcessPath(_) => true,
+            RuleKind::RuleSet { name, .. } => {
+                self.providers.as_ref().and_then(|p| p.set(name)).is_some_and(|s| s.has_process_rules())
+            }
+            _ => false,
+        })
     }
 
     pub async fn route<R: Resolve>(&self, target: &Address, resolver: &R) -> RouteDecision<'_> {
+        self.route_from(target, None, resolver).await
+    }
+
+    /// Like [`Router::route`], with the connection's source for process rules.
+    pub async fn route_from<R: Resolve>(
+        &self,
+        target: &Address,
+        source: Option<Source>,
+        resolver: &R,
+    ) -> RouteDecision<'_> {
+        // Looked up lazily, at most once, and only if a process rule is reached.
+        let lookup = self.lookup;
+        let mut owner: Option<Option<ProcessInfo>> = None;
+        let mut process = async || -> Option<ProcessInfo> {
+            if owner.is_none() {
+                owner = Some(match source {
+                    Some(s) => tokio::task::spawn_blocking(move || lookup(s.network, s.addr)).await.ok().flatten(),
+                    None => None,
+                });
+            }
+            owner.clone().flatten()
+        };
+
         // Resolved lazily, at most once, and only if an IP rule is reached.
         let mut resolved: Option<Vec<IpAddr>> = None;
         let mut ips = async |no_resolve: bool| -> Vec<IpAddr> {
@@ -81,12 +135,15 @@ impl Router {
                         }
                     }
                 }
+                (RuleKind::ProcessName(n), _) => process().await.is_some_and(|p| p.name_matches(n)),
+                (RuleKind::ProcessPath(path), _) => process().await.is_some_and(|p| p.path_matches(path)),
                 (RuleKind::RuleSet { name, no_resolve }, _) => {
                     match self.providers.as_ref().and_then(|p| p.set(name)) {
                         Some(set) => {
                             let by_domain = target.host().is_some_and(|h| set.matches_domain(h));
                             by_domain
                                 || (set.has_ip_rules() && ips(*no_resolve).await.iter().any(|ip| set.matches_ip(*ip)))
+                                || (set.has_process_rules() && process().await.is_some_and(|p| set.matches_process(&p)))
                         }
                         None => false,
                     }
@@ -94,7 +151,8 @@ impl Router {
                 _ => false,
             };
             if hit {
-                return RouteDecision { target: &rule.target, rule: describe(&rule.kind) };
+                let process = process_path(&owner);
+                return RouteDecision { target: &rule.target, rule: describe(&rule.kind), process };
             }
         }
         unreachable!("validated rule list always ends with FINAL")
@@ -108,6 +166,10 @@ fn suffix_match(host: &str, suffix: &str) -> bool {
             && host.as_bytes()[host.len() - suffix.len() - 1] == b'.')
 }
 
+fn process_path(owner: &Option<Option<ProcessInfo>>) -> Option<String> {
+    owner.as_ref().and_then(|o| o.as_ref()).map(|p| p.path.clone())
+}
+
 fn describe(kind: &RuleKind) -> String {
     match kind {
         RuleKind::Domain(d) => format!("DOMAIN,{d}"),
@@ -116,6 +178,8 @@ fn describe(kind: &RuleKind) -> String {
         RuleKind::IpCidr { net, .. } => format!("IP-CIDR,{net}"),
         RuleKind::GeoIp { country, .. } => format!("GEOIP,{country}"),
         RuleKind::RuleSet { name, .. } => format!("RULE-SET,{name}"),
+        RuleKind::ProcessName(n) => format!("PROCESS-NAME,{n}"),
+        RuleKind::ProcessPath(p) => format!("PROCESS-PATH,{p}"),
         RuleKind::Final => "FINAL".into(),
     }
 }
@@ -167,5 +231,39 @@ mod tests {
 
         let r = router(&["IP-CIDR,1.0.0.0/8,D,no-resolve", "FINAL,E"]);
         assert_eq!(r.route(&t, &res).await.target, "E");
+    }
+
+    #[tokio::test]
+    async fn process_rules_look_up_once_and_lazily() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static CALLS: AtomicUsize = AtomicUsize::new(0);
+        fn fake(network: Network, addr: SocketAddr) -> Option<ProcessInfo> {
+            CALLS.fetch_add(1, Ordering::SeqCst);
+            (network == Network::Tcp && addr.port() == 1111)
+                .then(|| ProcessInfo { pid: 7, path: "/usr/local/bin/Curl".into() })
+        }
+        let r = router(&[
+            "DOMAIN,direct.com,A",
+            "PROCESS-NAME,wget,W",
+            "PROCESS-NAME,curl,C",
+            "PROCESS-PATH,/usr/bin/x,X",
+            "FINAL,E",
+        ])
+        .with_process_lookup(fake);
+        assert!(r.uses_process());
+        let none = FakeResolver(vec![]);
+        let t = Address::parse_authority("x.com:443").unwrap();
+        let src = |port, network| Some(Source { addr: SocketAddr::from(([127, 0, 0, 1], port)), network });
+
+        let d = r.route_from(&t, src(1111, Network::Tcp), &none).await;
+        assert_eq!((d.target, d.process.as_deref()), ("C", Some("/usr/local/bin/Curl")));
+        assert_eq!(CALLS.load(Ordering::SeqCst), 1, "one lookup for several process rules");
+
+        assert_eq!(r.route_from(&t, src(1111, Network::Udp), &none).await.target, "E");
+        assert_eq!(r.route_from(&t, None, &none).await.target, "E");
+        let before = CALLS.load(Ordering::SeqCst);
+        let d = r.route_from(&Address::parse_authority("direct.com:1").unwrap(), src(1111, Network::Tcp), &none).await;
+        assert_eq!((d.target, d.process), ("A", None));
+        assert_eq!(CALLS.load(Ordering::SeqCst), before, "no lookup before a process rule is reached");
     }
 }

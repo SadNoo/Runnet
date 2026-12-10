@@ -4,7 +4,7 @@ testv 本身以 MIT 许可证发布（见 [LICENSE](LICENSE)）。本文件列�
 
 ## 1. 直接使用的库（会被编译进程序）
 
-下面只列核心依赖。完整的依赖清单（含间接依赖，共约 280 个 crate）见 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)，由 `scripts/gen-third-party.py` 自动生成。目前所有依赖都是宽松许可证（MIT / Apache-2.0 / BSD / ISC / Unicode / CC0 / CDLA-Permissive 等），没有 GPL 依赖。
+下面只列核心依赖。完整的依赖清单（含间接依赖，共约 310 个 crate）见 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)，由 `scripts/gen-third-party.py` 自动生成。目前所有依赖都是宽松许可证（MIT / Apache-2.0 / BSD / ISC / Unicode / CC0 / CDLA-Permissive 等），没有 GPL 依赖。
 
 | 项目 | 用途 | 许可证 | 地址 |
 |---|---|---|---|
@@ -19,6 +19,7 @@ testv 本身以 MIT 许可证发布（见 [LICENSE](LICENSE)）。本文件列�
 | serde_yaml_ng | YAML 解析 | MIT | https://github.com/acatton/serde-yaml-ng |
 | schemars | 生成配置 JSON Schema | MIT | https://github.com/GREsau/schemars |
 | httparse | HTTP 代理请求解析 | MIT OR Apache-2.0 | https://github.com/seanmonstar/httparse |
+| flate2 / miniz_oxide | 解压 `.srs` 规则集（zlib） | MIT OR Apache-2.0 | https://github.com/rust-lang/flate2-rs |
 | ipnet | CIDR 规则 | MIT OR Apache-2.0 | https://github.com/krisprice/ipnet |
 | clap | 命令行 | MIT OR Apache-2.0 | https://github.com/clap-rs/clap |
 | ipstack | TUN 用户态 TCP/IP 协议栈 | Apache-2.0 | https://github.com/narrowlink/ipstack |
@@ -61,6 +62,8 @@ testv 本身以 MIT 许可证发布（见 [LICENSE](LICENSE)）。本文件列�
 | RFC 8484 / RFC 7858 / RFC 8305 | DoH、DoT、Happy Eyeballs 规范 | — | https://www.rfc-editor.org |
 | MaxMind DB 格式规范 | 测试里手写最小 .mmdb 文件所依据的格式 | — | https://maxmind.github.io/MaxMind-DB/ |
 | Clash / Surge 规则集格式 | RULE-SET 的 classical / domain / ipcidr 格式兼容 | — | 见 mihomo 与 Surge 文档 |
+| sing-box 二进制规则集（`.srs`） | 读取 `.srs` 文件。格式是用 `sing-box rule-set compile` 编译各种规则、对输出字节做黑盒分析得出的（容器头、zlib、规则项编号、域名 LOUDS 字典树、IP 区间集合），**没有阅读 sing-box 源代码**；sing-box 只在本地当编译工具运行，不分发 | GPL-3.0-or-later | https://sing-box.sagernet.org |
+| XNU `sys/proc_info.h` | macOS 进程查找（`proc_pidinfo` / `proc_pidfdinfo`）用到的结构体布局，按 Apple 公开头文件手算偏移，测试里用系统头文件的 `offsetof` 核对 | APSL-2.0 | https://github.com/apple-oss-distributions/xnu |
 | 配置导入导出（`tv-convert`） | Clash / mihomo、Surge、sing-box 的配置格式都只依据各自的**公开文档**和实际配置文件编写转换器，没有阅读它们的源代码；sing-box 导出结果在测试里交给 sing-box 本身检查 | — | https://wiki.metacubex.one · https://manual.nssurge.com · https://sing-box.sagernet.org |
 | 分享链接格式 | `ss://` 依据 SIP002；`vless://` 依据 XTLS 的 VMessAEAD / VLESS 分享链接提案；`hysteria2://` 依据 Hysteria 文档的 URI 格式；`anytls://` 依据 anytls-go 的 URI 文档 | — | https://shadowsocks.org/doc/sip002.html · https://github.com/XTLS/Xray-core/discussions/716 · https://v2.hysteria.network/docs/developers/URI-Scheme/ |
 

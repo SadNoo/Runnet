@@ -32,7 +32,9 @@ curl -s "$SUB_URL" | tv convert --merge-into config.yaml -o config.yaml
 | proxy-providers、policy-path、filter | ❌ | 警告 | 警告 | — | — |
 | DOMAIN / SUFFIX / KEYWORD / IP-CIDR / GEOIP / FINAL | ✅ | ✅ | ✅ | ✅（GEOIP 用 SagerNet 的 geoip-xx.srs） | — |
 | RULE-SET（文本 / YAML 列表） | ✅ | ✅ rule-providers | ✅ RULE-SET / DOMAIN-SET | ❌ sing-box 只认 .srs / JSON | — |
-| PROCESS-NAME、DST-PORT、GEOSITE、AND/OR… | ❌ | 跳过 | 跳过 | 跳过 | — |
+| RULE-SET（sing-box `.srs`） | ✅ | ❌ 跳过并警告 | ❌ 跳过并警告 | ✅ `rule_set`（binary，remote / local） | — |
+| PROCESS-NAME / PROCESS-PATH | ✅ | ✅ | ✅（PROCESS-PATH 导出为带路径的 PROCESS-NAME） | ✅ `process_name` / `process_path`（和目标条件混用的规则跳过） | — |
+| DST-PORT、GEOSITE、AND/OR… | ❌ | 跳过 | 跳过 | 跳过 | — |
 | DNS 服务器、按域名分流、Fake-IP、hosts | ✅ | ✅ | 服务器 + hosts | ✅（1.12 新格式，也读旧格式） | — |
 | mixed 端口、TUN、控制 API | ✅ | ✅ | 端口拆成 HTTP + SOCKS5 | ✅ | — |
 

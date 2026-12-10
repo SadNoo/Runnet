@@ -404,6 +404,8 @@ fn split_rule(rule: &str) -> (String, String) {
         "IP-CIDR" => "IPCIDR",
         "GEOIP" => "GeoIP",
         "RULE-SET" => "RuleSet",
+        "PROCESS-NAME" => "ProcessName",
+        "PROCESS-PATH" => "ProcessPath",
         "FINAL" => "Match",
         other => other,
     };
@@ -418,6 +420,8 @@ fn rule_json_parts(r: &tv_config::Rule) -> (String, String, String) {
         tv_config::RuleKind::IpCidr { net, .. } => format!("IP-CIDR,{net}"),
         tv_config::RuleKind::GeoIp { country, .. } => format!("GEOIP,{country}"),
         tv_config::RuleKind::RuleSet { name, .. } => format!("RULE-SET,{name}"),
+        tv_config::RuleKind::ProcessName(n) => format!("PROCESS-NAME,{n}"),
+        tv_config::RuleKind::ProcessPath(p) => format!("PROCESS-PATH,{p}"),
         tv_config::RuleKind::Final => "FINAL".into(),
     };
     let (t, p) = split_rule(&text);
@@ -443,7 +447,7 @@ fn conn_json(c: &ConnInfo) -> Value {
             "destinationPort": dst_port.to_string(),
             "host": host,
             "dnsMode": "normal",
-            "processPath": "",
+            "processPath": c.process.clone().unwrap_or_default(),
         },
         "upload": c.up.load(Ordering::Relaxed),
         "download": c.down.load(Ordering::Relaxed),

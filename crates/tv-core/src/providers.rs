@@ -97,8 +97,7 @@ pub fn start(engine: &Arc<Engine>, cfg: &Validated, data_dir: &Path) {
             let behavior = rs.behavior;
             let name = name.clone();
             move |bytes: &[u8]| -> Result<RuleSetData, String> {
-                let text = std::str::from_utf8(bytes).map_err(|_| "rule set is not UTF-8".to_string())?;
-                let set = RuleSetData::parse(text, behavior)?;
+                let set = RuleSetData::load(bytes, behavior)?;
                 if set.skipped > 0 {
                     tracing::debug!("rule set {name}: skipped {} unsupported lines", set.skipped);
                 }

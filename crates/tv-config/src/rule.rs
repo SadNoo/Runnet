@@ -15,6 +15,11 @@ pub enum RuleKind {
     /// Destination IP's country (ISO code, uppercase) from the GeoIP
     /// database; `LAN` matches private / local addresses without a database.
     GeoIp { country: String, no_resolve: bool },
+    /// Name of the process that owns the connection (case-insensitive;
+    /// macOS / Linux / Windows-style `.exe` names alike).
+    ProcessName(String),
+    /// Full path of the process executable.
+    ProcessPath(String),
     /// Any rule of the named rule set (`rule-sets:` section) matches.
     RuleSet { name: String, no_resolve: bool },
     /// Matches everything; must be last.
@@ -66,6 +71,10 @@ impl Rule {
             }
             "GEOIP" => RuleKind::GeoIp { country: value.to_ascii_uppercase(), no_resolve },
             "RULE-SET" => RuleKind::RuleSet { name: value.to_string(), no_resolve },
+            // Surge accepts a full path in PROCESS-NAME too.
+            "PROCESS-NAME" if value.contains('/') => RuleKind::ProcessPath(value.to_string()),
+            "PROCESS-NAME" => RuleKind::ProcessName(value.to_string()),
+            "PROCESS-PATH" => RuleKind::ProcessPath(value.to_string()),
             other => return Err(format!("unsupported rule type `{other}`")),
         };
         Ok(Rule { kind, target: target.to_string() })
@@ -81,7 +90,10 @@ impl Rule {
         }
         let mut parts: Vec<&str> = line.split(',').map(str::trim).collect();
         let ty = parts[0].to_ascii_uppercase();
-        if !matches!(ty.as_str(), "DOMAIN" | "DOMAIN-SUFFIX" | "DOMAIN-KEYWORD" | "IP-CIDR" | "IP-CIDR6") {
+        if !matches!(
+            ty.as_str(),
+            "DOMAIN" | "DOMAIN-SUFFIX" | "DOMAIN-KEYWORD" | "IP-CIDR" | "IP-CIDR6" | "PROCESS-NAME" | "PROCESS-PATH"
+        ) {
             return Ok(None);
         }
         // Insert a dummy target so the normal parser can be reused.
@@ -122,6 +134,20 @@ mod tests {
     }
 
     #[test]
+    fn process_rules() {
+        assert_eq!(Rule::parse("PROCESS-NAME,Telegram,Proxy").unwrap().kind, RuleKind::ProcessName("Telegram".into()));
+        assert_eq!(
+            Rule::parse("PROCESS-NAME,/usr/bin/curl,DIRECT").unwrap().kind,
+            RuleKind::ProcessPath("/usr/bin/curl".into())
+        );
+        assert_eq!(
+            Rule::parse("process-path,/usr/bin/curl,DIRECT").unwrap().kind,
+            RuleKind::ProcessPath("/usr/bin/curl".into())
+        );
+        assert!(Rule::parse("PROCESS-NAME,curl,DIRECT,no-resolve").is_err());
+    }
+
+    #[test]
     fn payload_lines() {
         assert_eq!(
             Rule::parse_payload("DOMAIN-SUFFIX,Google.com").unwrap(),
@@ -134,6 +160,7 @@ mod tests {
         assert_eq!(Rule::parse_payload("# comment").unwrap(), None);
         assert_eq!(Rule::parse_payload("USER-AGENT,foo*").unwrap(), None, "unsupported types are skipped");
         assert!(Rule::parse_payload("IP-CIDR,nope").is_err());
+        assert_eq!(Rule::parse_payload("PROCESS-NAME,curl").unwrap(), Some(RuleKind::ProcessName("curl".into())));
     }
 
     #[test]

@@ -15,10 +15,12 @@ pub mod logs;
 pub mod net;
 pub mod outbound;
 pub mod probe;
+pub mod process;
 pub mod providers;
 pub mod router;
 pub mod ruleset;
 pub mod sniff;
+pub mod srs;
 pub mod stats;
 pub mod tls;
 #[cfg(unix)]

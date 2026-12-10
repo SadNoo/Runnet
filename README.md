@@ -10,7 +10,7 @@
 |---|---|
 | 入站：mixed（HTTP 代理 + SOCKS5，含 UDP）、TUN（用户态协议栈） | ✅ |
 | DNS：UDP / TCP / DoT / DoH、按域名分流、缓存、Fake-IP、DNS 劫持 | ✅ |
-| 规则：DOMAIN / DOMAIN-SUFFIX / DOMAIN-KEYWORD / IP-CIDR / GEOIP / RULE-SET / FINAL；模式 rule / global / direct；嗅探 | ✅ |
+| 规则：DOMAIN / DOMAIN-SUFFIX / DOMAIN-KEYWORD / IP-CIDR / GEOIP / RULE-SET（文本、YAML、sing-box `.srs`）/ PROCESS-NAME / PROCESS-PATH / FINAL；模式 rule / global / direct；嗅探 | ✅ |
 | 策略组：select、url-test、fallback | ✅ |
 | 协议：Shadowsocks（2022 + AEAD）、mieru（TCP / UDP 底层）、VLESS（TLS / REALITY / Vision）、AnyTLS、Hysteria2（含端口跳跃），均含 UDP | ✅ 和官方实现做互通测试 |
 | 配置导入导出：Clash / mihomo、Surge、sing-box、分享链接（[说明](docs/CONVERT.md)） | ✅ |
