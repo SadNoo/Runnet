@@ -245,6 +245,12 @@ impl Outbound for TestedGroup {
                         continue;
                     }
                     if let Ok(s) = m.connect_tcp(target).await {
+                        // It works right now: use it until the next check,
+                        // even if the first check has not finished yet.
+                        let mut current = self.current.write().unwrap();
+                        if *current == first {
+                            *current = i;
+                        }
                         return Ok(s);
                     }
                 }

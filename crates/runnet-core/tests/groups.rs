@@ -98,6 +98,13 @@ rules: ["FINAL,Safe"]
     engine.start_health_checks();
     // url-test: the fastest member. fallback: the first healthy one, even if slower.
     wait_for(&engine, "Auto", "fast").await;
+    // Only Safe tests `spare`: once it is recorded, Safe's first check is done.
+    for _ in 0..100 {
+        if engine.history().get("spare").is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
     assert_eq!(engine.outbound("Safe").unwrap().group_now().as_deref(), Some("slow"));
     let (_, d) = engine.history().get("slow").expect("tested");
     assert!(d.unwrap() >= Duration::from_millis(200));
@@ -118,4 +125,29 @@ rules: ["FINAL,Safe"]
     // Recovery: the re-check after failures moves back to the first member.
     slow.down.store(false, Ordering::SeqCst);
     wait_for(&engine, "Safe", "slow").await;
+}
+
+#[tokio::test]
+async fn fallback_switches_on_failover_before_any_check() {
+    let http = http_204().await;
+    let yaml = r#"
+version: 1
+nodes:
+  - { name: a, type: ss, server: 127.0.0.1, port: 1, method: aes-128-gcm, password: x }
+  - { name: b, type: ss, server: 127.0.0.1, port: 1, method: aes-128-gcm, password: x }
+groups:
+  - { name: Safe, type: fallback, use: [a, b], interval: 3600 }
+rules: ["FINAL,Safe"]
+"#;
+    let cfg = Config::from_yaml(yaml).unwrap();
+    let mk = |name: &str| Arc::new(FakeNode { name: name.into(), delay: Duration::ZERO, down: AtomicBool::new(false) });
+    let (a, b) = (mk("a"), mk("b"));
+    let nodes: HashMap<String, Arc<dyn Outbound>> =
+        [a.clone(), b.clone()].into_iter().map(|n| (n.name.clone(), n as Arc<dyn Outbound>)).collect();
+    // No health checks started: nothing has been tested yet.
+    let engine = Engine::build(&cfg, Dns::new(&cfg).unwrap(), nodes).unwrap();
+    a.down.store(true, Ordering::SeqCst);
+    let src: SocketAddr = "127.0.0.1:1".parse().unwrap();
+    engine.connect(src, "test", &Address::Ip(http)).await.expect("failover to b");
+    assert_eq!(engine.outbound("Safe").unwrap().group_now().as_deref(), Some("b"));
 }
