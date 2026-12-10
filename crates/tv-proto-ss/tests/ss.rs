@@ -88,15 +88,53 @@ fn node(method: &str, password: &str, server: SocketAddr) -> SsNode {
     }
 }
 
+/// Our SS server stream (same crate), for load tests.
+async fn own_server(method: &str, password: &str) -> SocketAddr {
+    use tv_proto_ss::crypto::{Keys, Method};
+    use tv_proto_ss::tcp::SsStream;
+    let keys = Arc::new(Keys::new(Method::parse(method).unwrap(), password).unwrap());
+    let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = l.local_addr().unwrap();
+    tokio::spawn(async move {
+        loop {
+            let (s, _) = l.accept().await.unwrap();
+            let keys = keys.clone();
+            tokio::spawn(async move {
+                let mut ss = SsStream::server(s, keys);
+                let target = ss.handshake().await.unwrap();
+                let mut up = TcpStream::connect(target.to_string()).await.unwrap();
+                let _ = copy_bidirectional(&mut ss, &mut up).await;
+            });
+        }
+    });
+    addr
+}
+
+/// 1 MB both ways at once against our own server stream.
 #[tokio::test]
 async fn echo_all_methods() {
-    let echo = echo_server().await;
     for (method, password) in CASES {
-        let server = ss_server(method, password).await;
+        echo_through(own_server(method, password).await, method, password, 1_000_000).await;
+    }
+}
+
+/// Against shadowsocks-rust's server, below the socket buffer size: its
+/// server stream itself stalls under bidirectional backpressure (seen with
+/// its own client too, see stall_hunt.rs), which is not what we test here.
+#[tokio::test]
+async fn echo_all_methods_shadowsocks_rust() {
+    for (method, password) in CASES {
+        echo_through(ss_server(method, password).await, method, password, 64 * 1024).await;
+    }
+}
+
+async fn echo_through(server: SocketAddr, method: &str, password: &str, size: u32) {
+    let echo = echo_server().await;
+    {
         let ob = SsOutbound::new(&node(method, password, server), dns()).unwrap();
         let mut s = ob.connect_tcp(&Address::Ip(echo)).await.unwrap();
 
-        let payload: Vec<u8> = (0..1_000_000u32).map(|i| (i * 31 % 251) as u8).collect();
+        let payload: Vec<u8> = (0..size).map(|i| (i * 31 % 251) as u8).collect();
         let (mut r, mut w) = tokio::io::split(&mut s);
         let sent = std::sync::atomic::AtomicUsize::new(0);
         let send = async {
