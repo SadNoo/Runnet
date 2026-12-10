@@ -49,6 +49,9 @@ jobs:
           test -d build/Debug/Runnet.app/Contents/Library/SystemExtensions/*.systemextension
           # Apple silicon only.
           test "$(lipo -archs build/Debug/Runnet.app/Contents/MacOS/Runnet)" = arm64
+          # App icon and menu bar images compiled in.
+          test -f build/Debug/Runnet.app/Contents/Resources/AppIcon.icns
+          test -f build/Debug/Runnet.app/Contents/Resources/Assets.car
 
   tun-linux:
     # Real TUN device end to end (needs root): DNS hijack, fake-ip, TCP, UDP, REJECT.
