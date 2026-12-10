@@ -84,7 +84,7 @@ nodes:
   # mieru（底层 TCP；UDP 通过会话内的 SOCKS5 UDP associate 转发）
   # - { name: tw-mieru, type: mieru, server: tw.example.com, port: 2999, username: alice, password: "my-password" }
 
-  # VLESS + TLS（普通 TLS 下不支持 flow；Vision 目前只能配合 REALITY）。tls 可省略 = 明文；sni 默认 = server
+  # VLESS + TLS。tls 可省略 = 明文；sni 默认 = server；加 flow: xtls-rprx-vision 即 Vision（需要 tls 或 reality，外层只用 TLS 1.3）
   # - { name: us-vless, type: vless, server: us.example.com, port: 443, uuid: b831381d-6324-4d53-ad4f-8cda48b30811, tls: { alpn: [h2, http/1.1] } }
   # VLESS + REALITY：public-key 是服务端 `xray x25519` 输出的公钥，short-id 是服务端 shortIds 之一；
   # tls.sni 填服务端 serverNames 里的域名（即伪装的网站）。握手模仿 Chrome 的 ClientHello

@@ -7,6 +7,7 @@
 
 pub mod reality;
 pub mod vision;
+mod vision_tls;
 
 use std::io;
 use std::net::SocketAddr;
@@ -184,6 +185,8 @@ enum Security {
     None,
     Tls(TlsClient),
     Reality(reality::RealityClient),
+    /// TLS for Vision: rustls handshake, own record layer.
+    VisionTls(vision_tls::VisionTlsClient),
 }
 
 pub struct VlessOutbound {
@@ -191,7 +194,7 @@ pub struct VlessOutbound {
     server: Address,
     uuid: [u8; 16],
     tls: Security,
-    /// xtls-rprx-vision (REALITY only); `udp443` allows UDP to port 443.
+    /// xtls-rprx-vision (TLS or REALITY); `udp443` allows UDP to port 443.
     vision: Option<VisionFlow>,
     udp: bool,
     dns: Arc<Dns>,
@@ -204,19 +207,21 @@ struct VisionFlow {
 
 impl VlessOutbound {
     pub fn new(node: &VlessNode, dns: Arc<Dns>) -> io::Result<Self> {
+        let vision_flow = matches!(node.flow.as_deref(), Some("xtls-rprx-vision" | "xtls-rprx-vision-udp443"));
         let tls = match (&node.reality, &node.tls) {
             (Some(r), t) => {
                 let sni = t.as_ref().and_then(|t| t.sni.clone()).unwrap_or_else(|| node.server.clone());
                 Security::Reality(reality::RealityClient::new(r, &sni)?)
             }
+            (None, Some(t)) if vision_flow => Security::VisionTls(vision_tls::VisionTlsClient::new(t, &node.server)?),
             (None, Some(t)) => Security::Tls(TlsClient::new(t, &node.server, &[])?),
             (None, None) => Security::None,
         };
         let vision = match node.flow.as_deref().unwrap_or_default() {
             "" => None,
             f @ ("xtls-rprx-vision" | "xtls-rprx-vision-udp443") => {
-                if !matches!(tls, Security::Reality(_)) {
-                    return Err(io::Error::new(io::ErrorKind::InvalidInput, "vless: vision needs reality"));
+                if matches!(tls, Security::None) {
+                    return Err(io::Error::new(io::ErrorKind::InvalidInput, "vless: vision needs tls or reality"));
                 }
                 Some(VisionFlow { udp443: f.ends_with("udp443") })
             }
@@ -239,6 +244,7 @@ impl VlessOutbound {
         let mut stream: BoxStream = match &self.tls {
             Security::Tls(t) => Box::new(t.connect(tcp).await?),
             Security::Reality(r) => Box::new(r.connect(tcp).await?),
+            Security::VisionTls(t) => Box::new(t.connect(tcp).await?),
             Security::None => Box::new(tcp),
         };
         stream.write_all(&encode_request(&self.uuid, cmd, target)).await?;
@@ -246,11 +252,14 @@ impl VlessOutbound {
         Ok(VlessStream::new(stream))
     }
 
-    /// Vision: REALITY connection whose request goes out padded.
+    /// Vision: TLS / REALITY connection whose request goes out padded.
     async fn open_vision(&self, cmd: u8, target: Option<&Address>) -> io::Result<vision::VisionStream> {
-        let Security::Reality(r) = &self.tls else { unreachable!("checked in new") };
         let tcp = tv_core::outbound::dial(&self.dns, &self.server).await?;
-        let tls = r.connect(tcp).await?;
+        let tls = match &self.tls {
+            Security::Reality(r) => r.connect(tcp).await?,
+            Security::VisionTls(t) => t.connect(tcp).await?,
+            _ => unreachable!("checked in new"),
+        };
         let header = encode_request_with(&self.uuid, &vision::addons(), cmd, target);
         Ok(vision::VisionStream::new(tls, self.uuid, header))
     }

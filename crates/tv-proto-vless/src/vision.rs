@@ -1,4 +1,4 @@
-//! XTLS Vision (`flow: xtls-rprx-vision`) over REALITY.
+//! XTLS Vision (`flow: xtls-rprx-vision`) over TLS 1.3 or REALITY.
 //!
 //! While the proxied connection is still in its own TLS handshake, every
 //! write is wrapped in padding blocks to hide the handshake's record sizes:
@@ -11,7 +11,7 @@
 //! the connection goes "direct". Both sides watch the inner traffic; once
 //! the inner TLS 1.3 handshake is done and application data flows, the
 //! sender ends padding with command 2 and from then on writes the inner TLS
-//! records straight to TCP, without the outer REALITY layer (the inner
+//! records straight to TCP, without the outer TLS layer (the inner
 //! data is already encrypted). The receiver switches its reads the same
 //! way after seeing command 2.
 //!

@@ -142,18 +142,7 @@ fn reality_node(port: u16, public_key: &str, short_id: &str, flow: Option<&str>)
 
 async fn run_reality_checks(port: u16, public_key: &str, flow: Option<&str>, dir: &std::path::Path) {
     let ob = VlessOutbound::new(&reality_node(port, public_key, SHORT_ID, flow), dns()).unwrap();
-    check_tcp_echo(&ob, tcp_echo().await).await;
-    check_server_first(&ob, banner_server().await).await;
-    check_udp_echo(&ob, udp_echo().await, &[1, 600, 1400, 8000]).await;
-    // Inner TLS: 1.3 takes Vision's direct path, 1.2 ends padding only.
-    let (echo13, ca) = tls_echo(dir, true).await;
-    check_tls_echo(&ob, echo13, &ca).await;
-    let (echo12, ca) = tls_echo(dir, false).await;
-    check_tls_echo(&ob, echo12, &ca).await;
-    if flow.is_some() {
-        let r = tv_core::Outbound::connect_udp(&ob, &tv_core::Address::Domain("example.com".into(), 443)).await;
-        assert_eq!(r.err().expect("udp/443 must be refused").kind(), std::io::ErrorKind::PermissionDenied);
-    }
+    run_flow_checks(&ob, flow, dir).await;
     // Wrong short id or key: the server hands us to the real site, whose
     // certificate must be refused.
     for bad in [reality_node(port, public_key, "ffff", flow), reality_node(port, &reality_keys().1, SHORT_ID, flow)] {
@@ -161,6 +150,22 @@ async fn run_reality_checks(port: u16, public_key: &str, flow: Option<&str>, dir
         let r = tv_core::Outbound::connect_tcp(&ob, &tv_core::Address::Ip(tcp_echo().await)).await;
         let err = r.err().expect("bad credentials must fail");
         assert_eq!(err.kind(), std::io::ErrorKind::PermissionDenied, "{err}");
+    }
+}
+
+/// Echo checks over TCP / UDP and through an inner TLS 1.3 / 1.2 session.
+async fn run_flow_checks(ob: &VlessOutbound, flow: Option<&str>, dir: &std::path::Path) {
+    check_tcp_echo(ob, tcp_echo().await).await;
+    check_server_first(ob, banner_server().await).await;
+    check_udp_echo(ob, udp_echo().await, &[1, 600, 1400, 8000]).await;
+    // Inner TLS: 1.3 takes Vision's direct path, 1.2 ends padding only.
+    let (echo13, ca) = tls_echo(dir, true).await;
+    check_tls_echo(ob, echo13, &ca).await;
+    let (echo12, ca) = tls_echo(dir, false).await;
+    check_tls_echo(ob, echo12, &ca).await;
+    if flow.is_some() {
+        let r = tv_core::Outbound::connect_udp(ob, &tv_core::Address::Domain("example.com".into(), 443)).await;
+        assert_eq!(r.err().expect("udp/443 must be refused").kind(), std::io::ErrorKind::PermissionDenied);
     }
 }
 
@@ -349,4 +354,69 @@ async fn xray_vision() {
 #[tokio::test(flavor = "multi_thread")]
 async fn sing_box_vision() {
     sing_box_reality(true, VISION).await;
+}
+
+// ---- Vision over plain TLS ----
+
+/// Vision node trusting `ca` (no `insecure`), or the system roots if None.
+fn vision_tls_node(port: u16, ca: Option<&str>) -> VlessNode {
+    VlessNode {
+        flow: VISION.map(Into::into),
+        tls: Some(TlsConfig { sni: Some("test.local".into()), ca: ca.map(Into::into), ..Default::default() }),
+        ..node(port, UUID)
+    }
+}
+
+async fn run_vision_tls_checks(port: u16, ca: &str, dir: &std::path::Path) {
+    let ob = VlessOutbound::new(&vision_tls_node(port, Some(ca)), dns()).unwrap();
+    run_flow_checks(&ob, VISION, dir).await;
+    // Certificate checks stay on: an untrusted certificate is refused.
+    let ob = VlessOutbound::new(&vision_tls_node(port, None), dns()).unwrap();
+    let r = tv_core::Outbound::connect_tcp(&ob, &tv_core::Address::Ip(tcp_echo().await)).await;
+    assert!(r.is_err(), "untrusted certificate must be refused");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn xray_vision_tls() {
+    let Some(bin) = bin("XRAY_BIN") else { return };
+    let dir = workdir("vless-xray-vision-tls");
+    let (cert, key) = cert(&dir);
+    let port = free_port();
+    let cfg = json!({
+        "log": { "loglevel": "warning" },
+        "inbounds": [{
+            "listen": "127.0.0.1", "port": port, "protocol": "vless",
+            "settings": { "clients": [{ "id": UUID, "flow": VISION.unwrap() }], "decryption": "none" },
+            "streamSettings": { "network": "tcp", "security": "tls",
+                "tlsSettings": { "certificates": [{ "certificateFile": cert, "keyFile": key }] } }
+        }],
+        "outbounds": [{ "protocol": "freedom",
+            "settings": {
+                "finalRules": [{ "action": "allow", "ip": ["127.0.0.0/8", "::1/128"] }],
+                "firewall": [{ "action": "allow", "ip": ["127.0.0.0/8", "::1/128"] }]
+            } }]
+    });
+    std::fs::write(dir.join("config.json"), cfg.to_string()).unwrap();
+    let _peer = start(&bin, &["run", "-c", "config.json"], &dir, port, false).await;
+    run_vision_tls_checks(port, &cert, &dir).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sing_box_vision_tls() {
+    let Some(bin) = bin("SING_BOX_BIN") else { return };
+    let dir = workdir("vless-singbox-vision-tls");
+    let (cert, key) = cert(&dir);
+    let port = free_port();
+    let cfg = json!({
+        "log": { "level": "warn" },
+        "inbounds": [{
+            "type": "vless", "listen": "127.0.0.1", "listen_port": port,
+            "users": [{ "uuid": UUID, "flow": VISION.unwrap() }],
+            "tls": { "enabled": true, "certificate_path": cert, "key_path": key }
+        }],
+        "outbounds": [{ "type": "direct" }]
+    });
+    std::fs::write(dir.join("config.json"), cfg.to_string()).unwrap();
+    let _peer = start(&bin, &["run", "-c", "config.json"], &dir, port, false).await;
+    run_vision_tls_checks(port, &cert, &dir).await;
 }

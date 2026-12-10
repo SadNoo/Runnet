@@ -63,9 +63,22 @@ fn invalid(msg: impl Into<String>) -> io::Error {
 /// rustls client config from node settings. `default_alpn` applies when the
 /// node sets none (e.g. `h3` for Hysteria2).
 pub fn client_config(cfg: &TlsConfig, default_alpn: &[&str]) -> io::Result<Arc<ClientConfig>> {
+    build_config(cfg, default_alpn, rustls::DEFAULT_VERSIONS)
+}
+
+/// Like [`client_config`] but TLS 1.3 only.
+pub fn client_config_tls13(cfg: &TlsConfig, default_alpn: &[&str]) -> io::Result<Arc<ClientConfig>> {
+    build_config(cfg, default_alpn, &[&rustls::version::TLS13])
+}
+
+fn build_config(
+    cfg: &TlsConfig,
+    default_alpn: &[&str],
+    versions: &[&'static rustls::SupportedProtocolVersion],
+) -> io::Result<Arc<ClientConfig>> {
     let provider = provider();
     let builder = ClientConfig::builder_with_provider(provider.clone())
-        .with_safe_default_protocol_versions()
+        .with_protocol_versions(versions)
         .map_err(|e| invalid(e.to_string()))?;
     let mut config = if cfg.insecure {
         builder

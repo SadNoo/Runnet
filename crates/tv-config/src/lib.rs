@@ -296,7 +296,7 @@ pub struct VlessNode {
     /// UUID, or any string (mapped to a UUIDv5 like Xray does).
     pub uuid: String,
     /// Flow control: empty, `xtls-rprx-vision` or `xtls-rprx-vision-udp443`
-    /// (Vision needs `reality`).
+    /// (Vision needs `tls` or `reality`).
     #[serde(default)]
     pub flow: Option<String>,
     /// TLS settings. Omit for plain TCP (not recommended).
@@ -555,11 +555,11 @@ impl Config {
             if let Node::Vless(v) = node {
                 match v.flow.as_deref().unwrap_or_default() {
                     "" => {}
-                    "xtls-rprx-vision" | "xtls-rprx-vision-udp443" if v.reality.is_some() => {}
+                    "xtls-rprx-vision" | "xtls-rprx-vision-udp443" if v.reality.is_some() || v.tls.is_some() => {}
                     "xtls-rprx-vision" | "xtls-rprx-vision-udp443" => {
                         return Err(ConfigError::Node {
                             name: v.name.clone(),
-                            reason: "vless flow xtls-rprx-vision currently needs `reality`".into(),
+                            reason: "vless flow xtls-rprx-vision needs `tls` or `reality`".into(),
                         });
                     }
                     f => {
@@ -867,7 +867,7 @@ rules:
     }
 
     #[test]
-    fn vision_flow_needs_reality() {
+    fn vision_flow_needs_tls() {
         let node = |extra: &str| {
             let n = format!(
                 "  - {{ name: v, type: vless, server: a.com, port: 443, uuid: b831381d-6324-4d53-ad4f-8cda48b30811, flow: xtls-rprx-vision{extra} }}\n"
@@ -877,7 +877,7 @@ rules:
         let reality = ", reality: { public-key: jNXHt1yRo0vDuchQlIP6Z0ZvjT3KtzVI-T4E7RoLJS0, short-id: ab }";
         assert!(Config::from_yaml(&node(reality)).is_ok());
         assert!(matches!(Config::from_yaml(&node("")), Err(ConfigError::Node { .. })));
-        assert!(matches!(Config::from_yaml(&node(", tls: {}")), Err(ConfigError::Node { .. })));
+        assert!(Config::from_yaml(&node(", tls: {}")).is_ok());
         let unknown = node(reality).replace("xtls-rprx-vision", "xtls-rprx-direct");
         assert!(matches!(Config::from_yaml(&unknown), Err(ConfigError::Node { .. })));
     }
