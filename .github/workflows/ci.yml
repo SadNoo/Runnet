@@ -52,6 +52,12 @@ jobs:
           # App icon and menu bar images compiled in.
           test -f build/Debug/Runnet.app/Contents/Resources/AppIcon.icns
           test -f build/Debug/Runnet.app/Contents/Resources/Assets.car
+      - name: UI snapshots (menu panel with sample data)
+        run: scripts/ui-snapshot.sh ui-snapshots
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ui-snapshots
+          path: ui-snapshots/*.png
 
   tun-linux:
     # Real TUN device end to end (needs root): DNS hijack, fake-ip, TCP, UDP, REJECT.

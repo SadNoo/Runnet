@@ -6,3 +6,4 @@ xcuserdata/
 /apple/Local.xcconfig
 /apple/Core/lib/
 /apple/*.xcodeproj
+/ui-snapshots/

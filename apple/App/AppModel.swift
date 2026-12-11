@@ -21,11 +21,43 @@ final class AppModel: NSObject, ObservableObject {
 
     var connected: Bool { status == .connected }
 
-    override init() {
+    override convenience init() {
+        self.init(live: true)
+    }
+
+    /// `live: false` touches no system state (no extension, VPN profile or
+    /// App Group): for previews and UI snapshots.
+    init(live: Bool) {
         super.init()
+        guard live else { return }
         ensureConfigFile()
         installExtension()
         Task { await loadManager() }
+    }
+
+    enum PreviewState { case disconnected, connected, error }
+
+    /// Sample data for SwiftUI previews and `apple/Snapshot`.
+    static func preview(_ state: PreviewState) -> AppModel {
+        let m = AppModel(live: false)
+        switch state {
+        case .disconnected:
+            m.status = .disconnected
+        case .connected:
+            m.status = .connected
+            m.extensionReady = true
+            m.speed = (up: 186_000, down: 2_450_000)
+            m.groups = [
+                .init(name: "Proxy", now: "jp-vless", members: ["Auto", "hk-ss", "jp-vless", "us-hy2", "DIRECT"], selectable: true),
+                .init(name: "Auto", now: "hk-ss", members: ["hk-ss", "jp-vless", "us-hy2"], selectable: false),
+                .init(name: "Streaming", now: "us-hy2", members: ["us-hy2", "jp-vless"], selectable: true),
+            ]
+        case .error:
+            m.status = .disconnected
+            m.extensionReady = true
+            m.message = "rules[3]: unknown policy `Proxyy` (did you mean `Proxy`?)"
+        }
+        return m
     }
 
     // MARK: - Config
