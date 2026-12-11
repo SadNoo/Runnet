@@ -1,9 +1,9 @@
 /* Simplified Chinese. Keys are the English strings in the Swift code. */
 
+/* Tabs and header */
 "Overview" = "概览";
 "Connections" = "连接";
-"Alerts" = "告警";
-"Alerts (%lld)" = "告警 (%lld)";
+"Tailnet" = "Tailnet";
 "Connected" = "已连接";
 "Connecting…" = "正在连接…";
 "Disconnecting…" = "正在断开…";
@@ -14,30 +14,73 @@
 "Rule" = "规则";
 "Global" = "全局";
 "Direct" = "直连";
+"Reject" = "拒绝";
+"Turn on the VPN" = "打开 VPN";
+"Turn off the VPN" = "关闭 VPN";
+
+/* Overview */
 "All traffic goes direct" = "所有流量直连";
 "No proxy groups in the config" = "配置里没有策略组";
-"Test exits" = "测速";
-"Test" = "测速";
-"Testing… %lld left" = "测速中… 剩 %lld 个";
 "Manual" = "手动";
 "Auto" = "自动";
 "Fallback" = "故障转移";
 "Timeout" = "超时";
+"Test" = "测速";
+"%lld left" = "剩 %lld 个";
+"Choose a node" = "选择节点";
+"Switch %@ to the fastest node of a region" = "把 %@ 切到该地区最快的节点";
+"Not set up" = "未接入";
+"Coming soon" = "即将支持";
+"%lld online" = "%lld 台在线";
+"Recent Connections" = "最近连接";
+
+/* Nodes */
 "Back" = "返回";
+"All" = "全部";
 "Chosen automatically by delay tests." = "根据测速结果自动选择。";
+
+/* Connections */
+"Proxy" = "代理";
+"Errors" = "错误";
+"Errors %lld" = "错误 %lld";
+"Connections · %lld active" = "连接 · %lld 个活动";
+"Pause" = "暂停";
+"Resume" = "继续";
+"Clear" = "清空";
 "No connections yet" = "还没有连接";
+"No proxied connections" = "没有走代理的连接";
+"No warnings or errors" = "没有告警或错误";
 "Route" = "出口";
 "Protocol" = "协议";
 "Traffic" = "流量";
 "Unknown app" = "未知应用";
-"No warnings or errors" = "没有告警或错误";
-"Clear" = "清空";
-"Turn on Runnet to see exits, connections and alerts." = "打开 Runnet 后可查看出口、连接和告警。";
+
+/* Tailnet */
+"This Mac · %@" = "本机 · %@";
+"Signed in · %@" = "已登录 · %@";
+"MagicDNS on" = "MagicDNS 开";
+"MagicDNS off" = "MagicDNS 关";
+"· Exit node: %@" = "· 出口节点：%@";
+"none" = "无";
+"Peers · %lld online" = "对端 · %lld 在线";
+"Offline" = "离线";
+"exit node" = "出口节点";
+"subnet %@" = "子网 %@";
+"Preview with sample data: this page goes live with the native Tailscale integration." = "预览（示意数据）：接入原生 Tailscale 后启用此页。";
+"Tailscale is not set up yet" = "尚未接入 Tailscale";
+"Native Tailscale with automatic sign-in is coming. Your devices, their addresses and direct / relayed links will show here." = "即将接入原生 Tailscale 并支持自动登录。届时这里会显示你的设备、地址以及直连 / 中继状态。";
+"Sign in to Tailscale" = "登录 Tailscale";
+
+/* Disconnected */
+"Turn on the switch above to see exits and connections." = "打开右上角开关后，可查看出口和连接。";
 "Install Extension" = "安装扩展";
-"Copy terminal proxy command" = "复制终端代理命令";
-"Copied proxy command" = "已复制代理命令";
+
+/* Footer */
+"Copy Proxy Command" = "复制代理命令";
+"Copy an export command that points a terminal at the proxy" = "复制让终端走代理的 export 命令";
+"Copied proxy command" = "已复制";
 "Refresh" = "刷新";
-"Config and settings" = "配置与设置";
+"Settings" = "设置";
 "Edit Config…" = "编辑配置…";
 "Show Config in Finder" = "在访达中显示配置";
 "Reload Config" = "重新载入配置";
@@ -46,4 +89,5 @@
 "Share Links" = "分享链接";
 "Open Dashboard" = "打开面板";
 "Show Speed in Menu Bar" = "在菜单栏显示网速";
+"Core %@" = "核心 %@";
 "Quit Runnet (the VPN keeps its current state)" = "退出 Runnet（VPN 保持当前状态）";

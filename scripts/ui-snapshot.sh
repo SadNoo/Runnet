@@ -14,8 +14,7 @@ xcrun swiftc -O -o "$app/Contents/MacOS/runnet-snapshot" \
   -import-objc-header apple/Shared/Runnet-Bridging-Header.h -I apple/Core \
   -L apple/Core/lib -lrunnet_ffi \
   -framework SystemConfiguration -framework Security \
-  apple/Snapshot/main.swift apple/App/MenuView.swift apple/App/MenuBarLabel.swift \
-  apple/App/AppModel.swift apple/App/ControlAPI.swift apple/Shared/*.swift
+  apple/Snapshot/main.swift $(ls apple/App/*.swift | grep -v RunnetApp.swift) apple/Shared/*.swift
 for lang in en zh-Hans; do
   "$app/Contents/MacOS/runnet-snapshot" "$out" -AppleLanguages "($lang)"
 done

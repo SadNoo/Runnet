@@ -55,11 +55,18 @@ try FileManager.default.createDirectory(at: out, withIntermediateDirectories: tr
 try MainActor.assumeIsolated {
     NSApplication.shared.setActivationPolicy(.accessory)
     let bg = Color(nsColor: .windowBackgroundColor)
+    let noTailnet: () -> AppModel = {
+        let m = AppModel.preview(.connected)
+        m.tailnet = nil
+        return m
+    }
     let pages: [(String, () -> MenuView)] = [
         ("overview", { MenuView(model: .preview(.connected)) }),
         ("nodes", { MenuView(model: .preview(.connected), openGroup: "Proxy") }),
-        ("connections", { MenuView(model: .preview(.connected), tab: .connections) }),
-        ("alerts", { MenuView(model: .preview(.connected), tab: .alerts) }),
+        ("connections", { MenuView(model: .preview(.connected), tab: .connections, expanded: "6") }),
+        ("errors", { MenuView(model: .preview(.connected), tab: .connections, filter: .errors) }),
+        ("tailnet", { MenuView(model: .preview(.connected), tab: .tailnet) }),
+        ("tailnet-empty", { MenuView(model: noTailnet(), tab: .tailnet) }),
         ("disconnected", { MenuView(model: .preview(.disconnected)) }),
         ("error", { MenuView(model: .preview(.error)) }),
     ]

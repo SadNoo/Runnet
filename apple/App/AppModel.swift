@@ -23,6 +23,14 @@ final class AppModel: NSObject, ObservableObject {
     @Published var testing: Set<String> = []
     /// Short confirmation shown in the footer ("Copied", ...).
     @Published var toast: String?
+    /// Total rate (up + down) of the last `historyLength` seconds, oldest first.
+    @Published var speedHistory: [Int] = []
+    /// While true the connection list keeps its rows (new data is dropped).
+    @Published var connectionsPaused = false
+    /// Tailscale state; nil until the native Tailscale integration exists.
+    @Published var tailnet: Tailnet?
+
+    static let historyLength = 60
 
     struct RecentConnection: Identifiable, Hashable {
         var conn: ControlAPI.Connection
@@ -38,6 +46,36 @@ final class AppModel: NSObject, ObservableObject {
     }
 
     static let keepClosed: TimeInterval = 45
+
+    /// What the Tailnet page shows. Filled only with sample data for now:
+    /// the page is a placeholder for the native Tailscale integration.
+    struct Tailnet {
+        struct Peer: Identifiable, Hashable {
+            var id: String { name }
+            let name: String
+            let ip: String
+            /// "linux", "macos", "ios", "windows", "server" or "".
+            let os: String
+            let online: Bool
+            /// DERP region when relayed; nil = direct.
+            let relay: String?
+            let latency: Int?
+            /// Subnet routes, "exit node", or "last seen …" when offline.
+            let note: String?
+        }
+        let deviceName: String
+        let ip: String
+        let login: String
+        let magicDNS: Bool
+        let exitNode: String?
+        let peers: [Peer]
+        /// True when this is preview data, not a real tailnet.
+        let sample: Bool
+
+        var online: [Peer] { peers.filter(\.online) }
+        /// The closest online peer, for the overview card.
+        var nearest: Peer? { online.filter { $0.latency != nil }.min { $0.latency! < $1.latency! } }
+    }
 
     private var manager: NETunnelProviderManager?
     private var statusObserver: NSObjectProtocol?
@@ -73,12 +111,14 @@ final class AppModel: NSObject, ObservableObject {
         func p(_ n: String, _ t: String, now: String? = nil, all: [String]? = nil, delay: Int? = nil) -> ControlAPI.Proxy {
             ControlAPI.Proxy(name: n, type: t, now: now, all: all, history: delay.map { [.init(delay: $0)] })
         }
+        let nodes = ["香港 01", "香港 02", "日本 01", "新加坡 04", "美国 08"]
         let proxies = [
-            p("hk-ss", "Shadowsocks", delay: 42), p("jp-vless", "Vless", delay: 68), p("us-hy2", "Hysteria2", delay: 151),
-            p("sg-anytls", "AnyTLS", delay: 0), p("DIRECT", "Direct"), p("REJECT", "Reject"),
-            p("Proxy", "Selector", now: "Auto", all: ["Auto", "hk-ss", "jp-vless", "us-hy2", "sg-anytls", "DIRECT"]),
-            p("Auto", "URLTest", now: "hk-ss", all: ["hk-ss", "jp-vless", "us-hy2"]),
-            p("Streaming", "Selector", now: "us-hy2", all: ["us-hy2", "jp-vless", "Proxy"]),
+            p("香港 01", "Shadowsocks", delay: 42), p("香港 02", "Vless", delay: 58), p("日本 01", "Vless", delay: 68),
+            p("新加坡 04", "AnyTLS", delay: 0), p("美国 08", "Hysteria2", delay: 151),
+            p("DIRECT", "Direct"), p("REJECT", "Reject"),
+            p("Proxy", "Selector", now: "Auto", all: ["Auto"] + nodes + ["DIRECT"]),
+            p("Auto", "URLTest", now: "香港 01", all: nodes),
+            p("Streaming", "Selector", now: "美国 08", all: ["美国 08", "日本 01", "Proxy"]),
             p("GLOBAL", "Selector", now: "Proxy", all: ["Proxy", "Auto", "Streaming", "DIRECT"]),
         ]
         snapshot.proxies = Dictionary(uniqueKeysWithValues: proxies.map { ($0.name, $0) })
@@ -93,19 +133,35 @@ final class AppModel: NSObject, ObservableObject {
         }
         let now = Date()
         recent = [
-            .init(conn: c("6", "Safari", "www.youtube.com", "443", ["us-hy2", "Streaming"], "DomainSuffix", "youtube.com",
+            .init(conn: c("6", "Safari", "www.youtube.com", "443", ["美国 08", "Streaming"], "DomainSuffix", "youtube.com",
                           net: "udp", up: 52_000, down: 8_900_000, start: "2026-12-11T09:30:06.000Z")),
-            .init(conn: c("5", "Telegram", "149.154.167.51", "443", ["hk-ss", "Auto", "Proxy"], "ProcessName", "Telegram",
+            .init(conn: c("5", "Telegram", "149.154.167.51", "443", ["香港 01", "Auto", "Proxy"], "ProcessName", "Telegram",
                           up: 3_100, down: 12_400, start: "2026-12-11T09:30:05.000Z")),
-            .init(conn: c("4", "curl", "api.github.com", "443", ["hk-ss", "Auto", "Proxy"], "Match", "",
-                          up: 900, down: 4_200, start: "2026-12-11T09:30:04.000Z"), closedAt: now),
+            .init(conn: c("7", "ChatGPT", "ab.chatgpt.com", "443", ["日本 01", "Proxy"], "DomainSuffix", "chatgpt.com",
+                          up: 8_000, down: 41_000, start: "2026-12-11T09:30:05.500Z")),
             .init(conn: c("3", "WeChat", "weixin.qq.com", "443", ["DIRECT"], "DomainSuffix", "qq.com",
                           up: 2_000, down: 6_000, start: "2026-12-11T09:30:03.000Z")),
             .init(conn: c("2", "Music", "aod.itunes.apple.com", "443", ["DIRECT"], "RuleSet", "apple",
                           up: 1_000, down: 980_000, start: "2026-12-11T09:30:02.000Z")),
+            .init(conn: c("4", "curl", "api.github.com", "443", ["香港 01", "Auto", "Proxy"], "Match", "",
+                          up: 900, down: 4_200, start: "2026-12-11T09:30:04.000Z"), closedAt: now),
         ]
+        speedHistory = (0..<Self.historyLength).map { i in
+            let wave = [0, 0, 1, 9, 2, 0, 0, 12, 3, 0, 4, 6, 1, 0, 0, 2, 1, 0, 5, 2][i % 20]
+            return wave * 260_000 + (i * 7919 % 13) * 9_000
+        }
+        tailnet = Tailnet(
+            deviceName: "macbook", ip: "100.101.12.7", login: "auth key", magicDNS: true, exitNode: nil,
+            peers: [
+                .init(name: "archlinux", ip: "100.88.4.21", os: "linux", online: true, relay: nil, latency: 6, note: "10.0.0.0/24"),
+                .init(name: "nas", ip: "100.92.10.3", os: "server", online: true, relay: nil, latency: 3, note: nil),
+                .init(name: "iphone", ip: "100.70.2.9", os: "ios", online: true, relay: "hkg", latency: 48, note: nil),
+                .init(name: "vps-tokyo", ip: "100.64.8.1", os: "linux", online: true, relay: "tok", latency: 71, note: "exit node"),
+                .init(name: "old-laptop", ip: "100.77.1.4", os: "windows", online: false, relay: nil, latency: nil, note: nil),
+            ],
+            sample: true)
         alerts = [
-            .init(time: now, level: "warning", text: "tcp failed: www.example.com:443 via sg-anytls: connection timed out"),
+            .init(time: now, level: "warning", text: "tcp failed: www.example.com:443 via 新加坡 04: connection timed out"),
             .init(time: now.addingTimeInterval(-90), level: "error", text: "rule-set geosite-cn: download failed: HTTP 404"),
         ]
     }
@@ -390,7 +446,7 @@ final class AppModel: NSObject, ObservableObject {
             }
         })
         liveTasks.append(follow { [weak self] in
-            for try await t in api.traffic() { self?.speed = (t.up, t.down) }
+            for try await t in api.traffic() { self?.addSpeed(up: t.up, down: t.down) }
         })
         liveTasks.append(follow { [weak self] in
             for try await c in api.connections() { self?.merge(c.connections ?? []) }
@@ -419,6 +475,7 @@ final class AppModel: NSObject, ObservableObject {
         snapshot = ControlAPI.Snapshot()
         recent = []
         speed = (0, 0)
+        speedHistory = []
         mixedPort = nil
     }
 
@@ -436,7 +493,14 @@ final class AppModel: NSObject, ObservableObject {
         Task { try? await refresh(api) }
     }
 
+    private func addSpeed(up: Int, down: Int) {
+        speed = (up, down)
+        speedHistory.append(up + down)
+        if speedHistory.count > Self.historyLength { speedHistory.removeFirst(speedHistory.count - Self.historyLength) }
+    }
+
     private func merge(_ open: [ControlAPI.Connection]) {
+        guard !connectionsPaused else { return }
         let now = Date()
         let openIDs = Set(open.map(\.id))
         var byID = Dictionary(uniqueKeysWithValues: recent.map { ($0.id, $0) })
@@ -482,6 +546,47 @@ final class AppModel: NSObject, ObservableObject {
                 message = error.localizedDescription
             }
         }
+    }
+
+    /// Nodes a group can switch to directly (members that are not groups).
+    func nodeMembers(of g: ControlAPI.Group) -> [String] {
+        g.members.filter { group($0) == nil && $0 != "DIRECT" && $0 != "REJECT" }
+    }
+
+    /// Regions among a group's nodes, in `Region.all` order.
+    func regions(of g: ControlAPI.Group) -> [Region] {
+        let found = Set(nodeMembers(of: g).compactMap { Region.of($0)?.code })
+        return Region.all.filter { found.contains($0.code) }
+    }
+
+    /// The url-test / fallback member of a select group, if it has one.
+    func autoMember(of g: ControlAPI.Group) -> String? {
+        g.members.first { group($0).map { !$0.selectable } ?? false }
+    }
+
+    /// nil = "Auto" (the group uses its auto member); otherwise the region of its node.
+    func currentRegion(of g: ControlAPI.Group) -> Region? {
+        if let a = autoMember(of: g), g.now == a { return nil }
+        return Region.of(leaf(of: g.name))
+    }
+
+    /// Switches a select group to its auto member (region nil) or to the
+    /// fastest known node of a region.
+    func choose(region: Region?, in g: ControlAPI.Group) {
+        guard g.selectable else { return }
+        if let region {
+            let nodes = nodeMembers(of: g).filter { Region.of($0)?.code == region.code }
+            let ranked = nodes.sorted { (rank($0), nodes.firstIndex(of: $0)!) < (rank($1), nodes.firstIndex(of: $1)!) }
+            if let best = ranked.first, best != g.now { select(group: g.name, member: best) }
+        } else if let a = autoMember(of: g), a != g.now {
+            select(group: g.name, member: a)
+        }
+    }
+
+    /// Sort key for picking a node: tested and working first, fastest first.
+    private func rank(_ node: String) -> Int {
+        guard let d = delay(of: node) else { return 100_000 }
+        return d == 0 ? 200_000 : d
     }
 
     /// Tests each node once (groups resolve to their current node), at most 4 at a time.
