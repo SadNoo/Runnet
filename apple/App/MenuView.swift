@@ -22,12 +22,7 @@ struct MenuView: View {
             if let name = openGroup, let g = model.group(name) {
                 NodePage(model: model, group: g) { openGroup = nil }
             } else {
-                Picker("", selection: $tab) {
-                    Text("Overview").tag(Tab.overview)
-                    Text("Connections").tag(Tab.connections)
-                    Text("Tailnet").tag(Tab.tailnet)
-                }
-                .pickerStyle(.segmented).labelsHidden()
+                TabBar(tab: $tab)
                 page
             }
             if let msg = model.message {
@@ -183,6 +178,35 @@ private struct Chips: View {
             .padding(3)
         }
         .background(Capsule().fill(Color.primary.opacity(0.05)))
+    }
+}
+
+/// Full-width segmented tabs (the system segmented control only fits its content).
+private struct TabBar: View {
+    @Binding var tab: MenuView.Tab
+    var body: some View {
+        HStack(spacing: 2) {
+            item(.overview, String(localized: "Overview"))
+            item(.connections, String(localized: "Connections"))
+            item(.tailnet, String(localized: "Tailnet"))
+        }
+        .padding(2)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.06)))
+    }
+
+    private func item(_ t: MenuView.Tab, _ label: String) -> some View {
+        Button { tab = t } label: {
+            Text(label)
+                .font(.system(size: 12, weight: .medium))
+                .frame(maxWidth: .infinity).padding(.vertical, 4)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(tab == t ? Color(nsColor: .controlBackgroundColor) : .clear)
+                        .shadow(color: .black.opacity(tab == t ? 0.15 : 0), radius: 1, y: 0.5)
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 

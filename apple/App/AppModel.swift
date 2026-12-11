@@ -377,15 +377,16 @@ final class AppModel: NSObject, ObservableObject {
 
     func group(_ name: String) -> ControlAPI.Group? { snapshot.groups.first { $0.name == name } }
 
-    /// Groups shown as exits on the overview: GLOBAL in global mode, none in
-    /// direct mode, otherwise the groups no other group contains.
+    /// Groups shown as exits on the overview, in config order: GLOBAL in
+    /// global mode, none in direct mode, otherwise every select group plus
+    /// the url-test / fallback groups no other group contains.
     var exits: [ControlAPI.Group] {
         switch mode {
         case "direct": return []
         case "global": return groups.filter { $0.name == "GLOBAL" }
         default:
             let nested = Set(groups.filter { $0.name != "GLOBAL" }.flatMap(\.members))
-            return groups.filter { $0.name != "GLOBAL" && !nested.contains($0.name) }
+            return groups.filter { $0.name != "GLOBAL" && ($0.selectable || !nested.contains($0.name)) }
         }
     }
 
