@@ -33,10 +33,12 @@ func render(_ state: AppModel.PreviewState, dark: Bool, to dir: URL) throws {
 
 let out = URL(fileURLWithPath: CommandLine.arguments.dropFirst().first ?? "ui-snapshots")
 try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
-let app = NSApplication.shared
-app.setActivationPolicy(.accessory)
-for state in [AppModel.PreviewState.disconnected, .connected, .error] {
-    for dark in [false, true] {
-        try render(state, dark: dark, to: out)
+// Top-level code runs on the main thread.
+try MainActor.assumeIsolated {
+    NSApplication.shared.setActivationPolicy(.accessory)
+    for state in [AppModel.PreviewState.disconnected, .connected, .error] {
+        for dark in [false, true] {
+            try render(state, dark: dark, to: out)
+        }
     }
 }
