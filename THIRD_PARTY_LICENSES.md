@@ -318,3 +318,40 @@ It lists every crate in Cargo.lock, including ones only used on other platforms 
 | zerovec-derive | 0.11.7 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
 | zlib-rs | 0.6.9 | Zlib | https://github.com/trifectatechfoundation/zlib-rs |
 | zmij | 1.0.23 | MIT | https://github.com/dtolnay/zmij |
+
+## Go modules (built-in Tailscale node, macOS build)
+
+Linked into the core from `crates/runnet-tailscale/go` (plus the Go standard library, BSD-3-Clause).
+
+| Module | Version | License |
+|---|---|---|
+| filippo.io/edwards25519 | v1.2.0 | BSD-3-Clause |
+| github.com/coder/websocket | v1.8.15 | ISC |
+| github.com/fxamacker/cbor/v2 | v2.9.3 | MIT |
+| github.com/gaissmai/bart | v0.29.0 | MIT |
+| github.com/go-json-experiment/json | v0.0.0-20260820222146-c27c302e5fc3 | BSD-3-Clause |
+| github.com/golang/groupcache | v0.0.0-20241129210726-2c02b8208cf8 | Apache-2.0 |
+| github.com/google/btree | v1.1.3 | Apache-2.0 |
+| github.com/hdevalence/ed25519consensus | v0.2.0 | BSD-3-Clause |
+| github.com/huin/goupnp | v1.3.0 | BSD-2-Clause |
+| github.com/klauspost/compress | v1.20.2 | Apache-2.0 |
+| github.com/mitchellh/go-ps | v1.0.0 | MIT |
+| github.com/pires/go-proxyproto | v0.15.0 | Apache-2.0 |
+| github.com/tailscale/certstore | v0.1.1-0.20260409135935-3638fb84b77d | MIT |
+| github.com/tailscale/hujson | v0.0.0-20260727124030-b80ff77dac4f | BSD-3-Clause |
+| github.com/tailscale/peercred | v0.0.0-20250107143737-35a0c7bd7edc | BSD-3-Clause |
+| github.com/tailscale/wireguard-go | v0.0.0-20261204003109-5d2f71d36889 | MIT |
+| github.com/x448/float16 | v0.8.4 | MIT |
+| go4.org/mem | v0.0.0-20240501181205-ae6ca9944745 | Apache-2.0 |
+| go4.org/netipx | v0.0.0-20260823151212-3075585bcbeb | BSD-3-Clause |
+| golang.org/x/crypto | v0.59.0 | BSD-3-Clause |
+| golang.org/x/exp | v0.0.0-20260908205506-85c1c2202aba | BSD-3-Clause |
+| golang.org/x/net | v0.62.0 | BSD-3-Clause |
+| golang.org/x/oauth2 | v0.37.0 | BSD-3-Clause |
+| golang.org/x/sync | v0.25.0 | BSD-3-Clause |
+| golang.org/x/sys | v0.50.0 | BSD-3-Clause |
+| golang.org/x/term | v0.48.0 | BSD-3-Clause |
+| golang.org/x/text | v0.44.0 | BSD-3-Clause |
+| golang.org/x/time | v0.16.0 | BSD-3-Clause |
+| gvisor.dev/gvisor | v0.0.0-20261117040555-0303b2605d5e | Apache-2.0 |
+| tailscale.com | v1.106.4 | BSD-3-Clause |

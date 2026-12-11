@@ -60,13 +60,20 @@ try MainActor.assumeIsolated {
         m.tailnet = nil
         return m
     }
+    let needsLogin: () -> AppModel = {
+        let m = AppModel.preview(.connected)
+        m.tailscaleConfigured = true
+        m.tailnet?.state = "NeedsLogin"
+        return m
+    }
     let pages: [(String, () -> MenuView)] = [
         ("overview", { MenuView(model: .preview(.connected)) }),
         ("nodes", { MenuView(model: .preview(.connected), openGroup: "Proxy") }),
         ("connections", { MenuView(model: .preview(.connected), tab: .connections, expanded: "6") }),
         ("errors", { MenuView(model: .preview(.connected), tab: .connections, filter: .errors) }),
         ("tailnet", { MenuView(model: .preview(.connected), tab: .tailnet) }),
-        ("tailnet-empty", { MenuView(model: noTailnet(), tab: .tailnet) }),
+        ("tailnet-off", { MenuView(model: noTailnet(), tab: .tailnet) }),
+        ("tailnet-signin", { MenuView(model: needsLogin(), tab: .tailnet) }),
         ("disconnected", { MenuView(model: .preview(.disconnected)) }),
         ("error", { MenuView(model: .preview(.error)) }),
     ]

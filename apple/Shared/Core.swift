@@ -24,12 +24,15 @@ enum Core {
         let auto_route: Bool?
         let include_routes_v4: [[String]]?
         let exclude_routes_v4: [[String]]?
+        let include_routes_v6: [ExcludeV6]?
         let exclude_routes_v6: [ExcludeV6]?
         let api: String?
         let api_secret: String?
+        /// The config has an enabled `tailscale:` section.
+        let tailscale: Bool?
     }
 
-    /// `["fc00::", 7]`: address string and prefix length.
+    /// `["fc00::", 7]`: address string and prefix length (IPv6 routes).
     struct ExcludeV6: Decodable {
         let address: String
         let prefix: Int

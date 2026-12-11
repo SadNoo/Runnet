@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
-"""Regenerate THIRD_PARTY_LICENSES.md from `cargo metadata` (all non-workspace crates)."""
+"""Regenerate THIRD_PARTY_LICENSES.md from `cargo metadata` (all non-workspace
+crates) and, when Go is installed, the Go modules linked into the built-in
+Tailscale node (crates/runnet-tailscale/go)."""
 import json
+import os
 import pathlib
+import re
+import shutil
 import subprocess
 
 root = pathlib.Path(__file__).resolve().parent.parent
@@ -22,5 +27,48 @@ out = [
     "|---|---|---|---|",
 ]
 out += [f"| {n} | {v} | {l} | {r} |" for n, v, l, r in rows]
+
+
+def license_of(text):
+    for needle, name in [
+        ("GNU GENERAL PUBLIC", "GPL"), ("GNU LESSER", "LGPL"), ("Mozilla Public License", "MPL-2.0"),
+        ("Apache License", "Apache-2.0"), ("Permission is hereby granted, free of charge", "MIT"),
+        ("Neither the name", "BSD-3-Clause"), ("Redistribution and use", "BSD-2-Clause"),
+        ("Permission to use, copy, modify, and", "ISC"),
+    ]:
+        if needle in text:
+            return name
+    return "(see module)"
+
+
+go_rows = []
+if shutil.which("go"):
+    go_dir = root / "crates/runnet-tailscale/go"
+    omit = re.search(r"const OMIT.*?\[(.*?)\];", (go_dir.parent / "build.rs").read_text(), re.S).group(1)
+    tags = ",".join("ts_omit_" + t for t in re.findall(r'"(\w+)"', omit))
+    env = dict(os.environ, GOOS="darwin", GOARCH="arm64", CGO_ENABLED="1")
+    listed = subprocess.check_output(
+        ["go", "list", "-deps", "-tags", tags, "-f", "{{with .Module}}{{.Path}}\t{{.Version}}\t{{.Dir}}{{end}}", "."],
+        cwd=go_dir, env=env, text=True)
+    for line in sorted(set(listed.splitlines())):
+        path, version, mod_dir = line.split("\t")
+        if not version:
+            continue  # this module
+        files = sorted(pathlib.Path(mod_dir).glob("LICENSE*")) + sorted(pathlib.Path(mod_dir).glob("COPYING*"))
+        lic = license_of(files[0].read_text(errors="ignore")[:4000]) if files else "(see module)"
+        go_rows.append((path, version, lic))
+    out += [
+        "",
+        "## Go modules (built-in Tailscale node, macOS build)",
+        "",
+        "Linked into the core from `crates/runnet-tailscale/go` (plus the Go standard library, BSD-3-Clause).",
+        "",
+        "| Module | Version | License |",
+        "|---|---|---|",
+    ]
+    out += [f"| {p} | {v} | {l} |" for p, v, l in go_rows]
+    bad = [r for r in go_rows if "GPL" in r[2]]
+    assert not bad, f"copyleft Go dependency: {bad}"
+
 (root / "THIRD_PARTY_LICENSES.md").write_text("\n".join(out) + "\n")
-print(f"{len(rows)} crates written to THIRD_PARTY_LICENSES.md")
+print(f"{len(rows)} crates and {len(go_rows)} Go modules written to THIRD_PARTY_LICENSES.md")

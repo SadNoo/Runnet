@@ -412,13 +412,21 @@ private struct TailnetCard: View {
     }
 
     private var state: String {
-        guard let t = model.tailnet else { return String(localized: "Not set up") }
+        guard let t = model.tailnet else {
+            return model.tailscaleConfigured ? String(localized: "Starting") : String(localized: "Off")
+        }
+        guard t.running else {
+            return t.state == "NeedsLogin" ? String(localized: "Sign in") : String(localized: "Starting")
+        }
         guard let p = t.nearest else { return String(localized: "\(t.online.count) online") }
         return p.relay == nil ? String(localized: "Direct") : "DERP"
     }
 
     private var detail: String {
-        guard let t = model.tailnet else { return String(localized: "Coming soon") }
+        guard let t = model.tailnet, t.running else {
+            if model.tailnet?.state == "NeedsLogin" { return String(localized: "Tap to sign in") }
+            return model.tailscaleConfigured ? "…" : String(localized: "Tap to turn on")
+        }
         guard let p = t.nearest, let ms = p.latency else { return t.ip }
         return "\(p.name) · \(ms) ms"
     }
@@ -793,55 +801,110 @@ private struct AppIcon: View {
 
 // MARK: - Tailnet
 
-/// Placeholder for the native Tailscale integration; shows sample data in previews.
+/// The built-in Tailscale node: sign-in, this Mac and the other devices.
 private struct TailnetPage: View {
     @ObservedObject var model: AppModel
 
     var body: some View {
         if let t = model.tailnet {
-            VStack(alignment: .leading, spacing: 10) {
-                Panel(padding: 12) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Caption(text: String(localized: "This Mac · \(t.deviceName)"))
-                            Spacer()
-                            Text("Signed in · \(t.login)").font(.caption).foregroundStyle(.secondary)
-                        }
-                        HStack {
-                            Text(t.ip).font(.system(size: 15, weight: .bold).monospacedDigit()).textSelection(.enabled)
-                            Spacer()
-                            Text(t.magicDNS ? LocalizedStringKey("MagicDNS on") : LocalizedStringKey("MagicDNS off")).font(.caption).foregroundStyle(.secondary)
-                            Text("· Exit node: \(t.exitNode ?? String(localized: "none"))")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
+            switch t.state {
+            case "Running": running(t)
+            case "NeedsLogin":
+                Notice(icon: "person.crop.circle.badge.questionmark", title: "Sign in to Tailscale",
+                       text: "Sign in once in the browser; this Mac then joins your tailnet and signs in by itself on every start.") {
+                    Button("Sign in to Tailscale") { model.signInToTailscale() }
+                        .controlSize(.small).keyboardShortcut(.defaultAction)
+                }
+            case "NeedsMachineAuth":
+                Notice(icon: "hourglass", title: "Waiting for approval",
+                       text: "An admin of the tailnet needs to approve this device.") { EmptyView() }
+            default:
+                Notice(icon: "point.3.connected.trianglepath.dotted", title: "Connecting to Tailscale…",
+                       text: "") { ProgressView().controlSize(.small) }
+            }
+        } else if !model.tailscaleConfigured {
+            Notice(icon: "point.3.connected.trianglepath.dotted", title: "Tailscale is off",
+                   text: "Runnet has Tailscale built in: your devices are reachable by IP and MagicDNS name next to your proxy rules. Turning it on adds `tailscale:` to the config and opens the sign-in page.") {
+                Button("Turn On Tailscale") { model.enableTailscale() }.controlSize(.small)
+            }
+        } else if !model.connected {
+            Notice(icon: "power.circle", title: "Tailscale starts with the VPN",
+                   text: "Turn on the switch above to connect to your tailnet.") { EmptyView() }
+        } else {
+            Notice(icon: "point.3.connected.trianglepath.dotted", title: "Connecting to Tailscale…",
+                   text: "") { ProgressView().controlSize(.small) }
+        }
+    }
+
+    @ViewBuilder private func running(_ t: AppModel.Tailnet) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Panel(padding: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Caption(text: String(localized: "This Mac · \(t.deviceName)"))
+                        Spacer()
+                        Text("Signed in · \(t.login)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    HStack {
+                        Text(t.ip).font(.system(size: 15, weight: .bold).monospacedDigit()).textSelection(.enabled)
+                        Spacer()
+                        Text(t.magicDNS ? LocalizedStringKey("MagicDNS on") : LocalizedStringKey("MagicDNS off"))
+                            .font(.caption).foregroundStyle(.secondary)
+                        Text("· Exit node: \(t.exitNode ?? String(localized: "none"))")
+                            .font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                Panel(padding: 10) {
-                    VStack(alignment: .leading, spacing: 2) {
+            }
+            Panel(padding: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack {
                         Text("Peers · \(t.online.count) online").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                            .padding(.bottom, 4)
+                        Spacer()
+                        if !t.sample {
+                            Button("Sign Out") { model.signOutOfTailscale() }
+                                .buttonStyle(.borderless).font(.caption)
+                                .help("Sign out of Tailscale and forget the saved login")
+                        }
+                    }
+                    .padding(.bottom, 4)
+                    if t.peers.isEmpty {
+                        Text("No other devices in this tailnet yet.").font(.caption).foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity).padding(.vertical, 12)
+                    } else if t.peers.count > 7 {
+                        ScrollView { VStack(spacing: 0) { ForEach(t.peers) { PeerRow(peer: $0) } } }
+                            .frame(height: 7 * 40)
+                    } else {
                         ForEach(t.peers) { PeerRow(peer: $0) }
                     }
                 }
-                if t.sample {
-                    Text("Preview with sample data: this page goes live with the native Tailscale integration.")
-                        .font(.caption2).foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity).multilineTextAlignment(.center)
-                }
             }
-        } else {
-            Panel(padding: 14) {
-                VStack(spacing: 8) {
-                    Image(systemName: "point.3.connected.trianglepath.dotted")
-                        .font(.system(size: 26)).foregroundStyle(.tertiary)
-                    Text("Tailscale is not set up yet").font(.subheadline.weight(.semibold))
-                    Text("Native Tailscale with automatic sign-in is coming. Your devices, their addresses and direct / relayed links will show here.")
-                        .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Button("Sign in to Tailscale") {}.disabled(true).controlSize(.small)
-                }
-                .frame(maxWidth: .infinity).padding(.vertical, 8)
+            if t.sample {
+                Text("Preview with sample data.")
+                    .font(.caption2).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity).multilineTextAlignment(.center)
             }
+        }
+    }
+}
+
+/// Icon, title, text and an action, centered in a panel.
+private struct Notice<Action: View>: View {
+    let icon: String
+    let title: LocalizedStringKey
+    let text: LocalizedStringKey
+    @ViewBuilder let action: Action
+
+    var body: some View {
+        Panel(padding: 14) {
+            VStack(spacing: 8) {
+                Image(systemName: icon).font(.system(size: 26)).foregroundStyle(.tertiary)
+                Text(title).font(.subheadline.weight(.semibold))
+                Text(text)
+                    .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                action
+            }
+            .frame(maxWidth: .infinity).padding(.vertical, 8)
         }
     }
 }
@@ -896,7 +959,7 @@ private struct PeerRow: View {
     private var tag: (text: String, color: Color) {
         guard peer.online else { return (String(localized: "Offline"), .secondary) }
         guard let r = peer.relay else { return (String(localized: "Direct"), .green) }
-        return ("DERP \(r)", .orange)
+        return r.isEmpty ? (String(localized: "Idle"), .secondary) : ("DERP \(r)", .orange)
     }
 }
 

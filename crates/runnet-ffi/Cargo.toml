@@ -17,5 +17,8 @@ runnet-convert = { version = "0.1.0", path = "../runnet-convert" }
 runnet-core = { version = "0.1.0", path = "../runnet-core" }
 runnet-runtime = { version = "0.1.0", path = "../runnet-runtime" }
 
+[features]
+tailscale = ["runnet-runtime/tailscale"]
+
 [lib]
 crate-type = ["staticlib", "rlib"]

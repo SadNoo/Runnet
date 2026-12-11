@@ -185,9 +185,10 @@ pub unsafe extern "C" fn runnet_check_config(
 
 /// What the Network Extension needs for NEPacketTunnelNetworkSettings, as JSON:
 /// `{"enabled", "address", "netmask", "dns", "mtu", "auto_route",
-///   "include_routes_v4": [[addr, mask]...], "exclude_routes_v4": [...],
+///   "include_routes_v4": [[addr, mask]...], "include_routes_v6": [[addr, prefix]...],
+///   "exclude_routes_v4": [...],
 ///   "exclude_routes_v6": [[addr, prefix]...], "api": "127.0.0.1:9090" | null,
-///   "api_secret": "..." | null}`
+///   "api_secret": "..." | null, "tailscale": bool}`
 /// or `{"error": "..."}`. Free the result with `runnet_string_free`.
 ///
 /// # Safety
@@ -199,11 +200,21 @@ pub unsafe extern "C" fn runnet_tun_settings_json(config_yaml: *const c_char) ->
         let api = cfg.config.api.as_ref().map(|a| a.listen.to_string());
         let secret = cfg.config.api.as_ref().and_then(|a| a.secret.clone());
         let Some(tun) = &cfg.config.tun else {
-            return Ok(json!({ "enabled": false, "api": api, "api_secret": secret }));
+            return Ok(json!({
+                "enabled": false, "api": api, "api_secret": secret, "tailscale": cfg.config.tailscale_enabled(),
+            }));
         };
         let mut include = Vec::new();
         if let Some(f) = &cfg.config.dns.fake_ip {
             include.push(json!([f.range.network().to_string(), f.range.netmask().to_string()]));
+        }
+        let mut include6 = Vec::new();
+        if cfg.config.tailscale_enabled() {
+            // Tailnet addresses must enter the TUN even without auto-route,
+            // and fd7a:115c:a1e0::/48 sits inside the default fc00::/7 exclusion
+            // (the more specific route wins).
+            include.push(json!(["100.64.0.0", "255.192.0.0"]));
+            include6.push(json!(["fd7a:115c:a1e0::", 48]));
         }
         let (mut ex4, mut ex6) = (Vec::new(), Vec::new());
         for r in &tun.exclude_routes {
@@ -220,10 +231,12 @@ pub unsafe extern "C" fn runnet_tun_settings_json(config_yaml: *const c_char) ->
             "mtu": tun.mtu,
             "auto_route": tun.auto_route,
             "include_routes_v4": include,
+            "include_routes_v6": include6,
             "exclude_routes_v4": ex4,
             "exclude_routes_v6": ex6,
             "api": api,
             "api_secret": secret,
+            "tailscale": cfg.config.tailscale_enabled(),
         }))
     });
     let v = match r {

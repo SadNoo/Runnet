@@ -56,7 +56,7 @@
 
 ## P3 生态
 
-- [ ] Tailscale 端点（libtailscale，支持 MagicDNS、exit node 作为节点、Headscale）
+- [x] Tailscale 端点（tsnet，支持 MagicDNS、exit node、子网路由、Headscale、自动登录）
 - [x] 配置导入导出：Surge / Clash / sing-box / 分享链接（含 base64 订阅），不支持的项给出警告；`runnet convert`、App 菜单导入导出（[说明](CONVERT.md)）
 - [ ] 订阅：拉取、过滤、重命名、合并
 

@@ -16,3 +16,7 @@ runnet-proto-hysteria2 = { version = "0.1.0", path = "../runnet-proto-hysteria2"
 runnet-proto-mieru = { version = "0.1.0", path = "../runnet-proto-mieru" }
 runnet-proto-ss = { version = "0.1.0", path = "../runnet-proto-ss" }
 runnet-proto-vless = { version = "0.1.0", path = "../runnet-proto-vless" }
+runnet-tailscale = { version = "0.1.0", path = "../runnet-tailscale", optional = true }
+
+[features]
+tailscale = ["dep:runnet-tailscale"]

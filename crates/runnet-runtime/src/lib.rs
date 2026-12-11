@@ -48,6 +48,8 @@ pub struct StartOptions {
 pub struct Running {
     pub engine: Arc<Engine>,
     tasks: JoinSet<Result<()>>,
+    #[cfg(feature = "tailscale")]
+    tailscale: Option<Arc<runnet_tailscale::Tailscale>>,
 }
 
 impl Running {
@@ -61,6 +63,10 @@ impl Running {
 
     pub fn shutdown(mut self) {
         self.tasks.abort_all();
+        #[cfg(feature = "tailscale")]
+        if let Some(ts) = self.tailscale.take() {
+            ts.stop();
+        }
     }
 }
 
@@ -68,13 +74,33 @@ impl Running {
 /// returned here, before anything runs.
 pub async fn start(cfg: &Validated, opts: StartOptions) -> Result<Running> {
     runnet_core::net::set_interface(opts.interface.or_else(|| cfg.config.general.interface.clone()));
-    let engine = build_engine(cfg)?;
-    engine.start_health_checks();
     let base = opts.data_dir.clone().unwrap_or_else(|| std::path::PathBuf::from("."));
     let data_dir = match &cfg.config.general.data_dir {
         Some(d) => base.join(d), // absolute paths replace `base`
         None => base,
     };
+    let dns = Dns::new(cfg)?;
+    #[allow(unused_mut)]
+    let mut nodes = build_nodes(cfg, &dns)?;
+    #[cfg(feature = "tailscale")]
+    let tailscale = match cfg.config.tailscale.as_ref().filter(|t| t.enabled) {
+        Some(t) => {
+            let ts = runnet_tailscale::Tailscale::start(t, &data_dir).await.context("starting tailscale")?;
+            nodes.insert(runnet_config::TAILSCALE.into(), ts.outbound());
+            Some(ts)
+        }
+        None => None,
+    };
+    #[cfg(not(feature = "tailscale"))]
+    if cfg.config.tailscale_enabled() {
+        tracing::warn!("this build has no Tailscale support; `tailscale:` is ignored");
+    }
+    let engine = Arc::new(Engine::build(cfg, dns, nodes)?);
+    #[cfg(feature = "tailscale")]
+    if let Some(ts) = &tailscale {
+        engine.set_tailnet(ts.clone());
+    }
+    engine.start_health_checks();
     runnet_core::providers::start(&engine, cfg, &data_dir);
     let mut tasks = JoinSet::new();
 
@@ -111,5 +137,10 @@ pub async fn start(cfg: &Validated, opts: StartOptions) -> Result<Running> {
         });
     }
 
-    Ok(Running { engine, tasks })
+    Ok(Running {
+        engine,
+        tasks,
+        #[cfg(feature = "tailscale")]
+        tailscale,
+    })
 }

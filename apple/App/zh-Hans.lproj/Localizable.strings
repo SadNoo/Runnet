@@ -29,8 +29,6 @@
 "%lld left" = "剩 %lld 个";
 "Choose a node" = "选择节点";
 "Switch %@ to the fastest node of a region" = "把 %@ 切到该地区最快的节点";
-"Not set up" = "未接入";
-"Coming soon" = "即将支持";
 "%lld online" = "%lld 台在线";
 "Recent Connections" = "最近连接";
 
@@ -66,10 +64,28 @@
 "Offline" = "离线";
 "exit node" = "出口节点";
 "subnet %@" = "子网 %@";
-"Preview with sample data: this page goes live with the native Tailscale integration." = "预览（示意数据）：接入原生 Tailscale 后启用此页。";
-"Tailscale is not set up yet" = "尚未接入 Tailscale";
-"Native Tailscale with automatic sign-in is coming. Your devices, their addresses and direct / relayed links will show here." = "即将接入原生 Tailscale 并支持自动登录。届时这里会显示你的设备、地址以及直连 / 中继状态。";
 "Sign in to Tailscale" = "登录 Tailscale";
+"Sign in once in the browser; this Mac then joins your tailnet and signs in by itself on every start." = "在浏览器里登录一次，这台 Mac 就会加入你的 tailnet，以后每次启动都会自动登录。";
+"Waiting for approval" = "等待批准";
+"An admin of the tailnet needs to approve this device." = "需要 tailnet 管理员批准这台设备。";
+"Connecting to Tailscale…" = "正在连接 Tailscale…";
+"Tailscale is off" = "Tailscale 未开启";
+"Runnet has Tailscale built in: your devices are reachable by IP and MagicDNS name next to your proxy rules. Turning it on adds `tailscale:` to the config and opens the sign-in page." = "Runnet 内置了 Tailscale：在使用代理规则的同时，可以通过 IP 和 MagicDNS 名字访问你的设备。开启后会在配置里加上 `tailscale:`，并打开登录页面。";
+"Turn On Tailscale" = "开启 Tailscale";
+"Tailscale starts with the VPN" = "Tailscale 随 VPN 一起启动";
+"Turn on the switch above to connect to your tailnet." = "打开右上角开关即可连接你的 tailnet。";
+"Sign Out" = "退出登录";
+"Sign out of Tailscale and forget the saved login" = "退出 Tailscale 并清除保存的登录";
+"No other devices in this tailnet yet." = "这个 tailnet 里还没有其他设备。";
+"Preview with sample data." = "预览（示意数据）。";
+"Idle" = "空闲";
+"Starting" = "启动中";
+"Off" = "未开启";
+"Sign in" = "需登录";
+"Tap to sign in" = "点此登录";
+"Tap to turn on" = "点此开启";
+"Tailscale did not return a sign-in link. Check the coordination server." = "Tailscale 没有返回登录链接，请检查协调服务器。";
+"The config already has a `tailscale:` section; set `enabled: true` there." = "配置里已有 `tailscale:`，请在那里设置 `enabled: true`。";
 
 /* Disconnected */
 "Turn on the switch above to see exits and connections." = "打开右上角开关后，可查看出口和连接。";

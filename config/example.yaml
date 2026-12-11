@@ -66,6 +66,19 @@ api:
   listen: 127.0.0.1:9090
   secret: change-me
 
+# Tailscale：内置一个 Tailscale 设备（需要用带 tailscale 功能的版本，macOS App 默认带）。
+# 打开后，tailnet 地址（100.x、fd7a:115c:a1e0::/48）、*.ts.net 和 MagicDNS 名称自动走 TAILSCALE，
+# 不用写规则。第一次需要登录：菜单栏 Tailnet 页点「Sign in」，或用 auth-key；以后启动自动登录。
+# tailscale:
+#   enabled: true
+#   hostname: my-mac                  # 设备名，默认 runnet-<主机名>
+#   auth-key: tskey-auth-xxxx         # 可选：无人值守登录
+#   control-url: https://headscale.example.com   # 可选：用 Headscale
+#   accept-routes: true               # 接受其他设备发布的子网路由（默认 true）
+#   exit-node: 100.64.0.5             # 可选：exit node（IP 或设备名），再用规则把流量指向 TAILSCALE
+#   ephemeral: false                  # true：断开后自动从 tailnet 删除
+#   state-dir: /path/to/state         # 默认数据目录下的 tailscale/
+
 nodes:
   # SS-2022：password 是 base64 编码的密钥，长度要和加密方法匹配
   #   aes-128 用 16 字节：openssl rand -base64 16

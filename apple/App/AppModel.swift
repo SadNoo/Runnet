@@ -47,8 +47,7 @@ final class AppModel: NSObject, ObservableObject {
 
     static let keepClosed: TimeInterval = 45
 
-    /// What the Tailnet page shows. Filled only with sample data for now:
-    /// the page is a placeholder for the native Tailscale integration.
+    /// The built-in Tailscale node, from the control API (`GET /tailscale`).
     struct Tailnet {
         struct Peer: Identifiable, Hashable {
             var id: String { name }
@@ -60,22 +59,70 @@ final class AppModel: NSObject, ObservableObject {
             /// DERP region when relayed; nil = direct.
             let relay: String?
             let latency: Int?
-            /// Subnet routes, "exit node", or "last seen …" when offline.
+            /// Subnet routes, or "exit node".
             let note: String?
         }
-        let deviceName: String
-        let ip: String
-        let login: String
-        let magicDNS: Bool
-        let exitNode: String?
-        let peers: [Peer]
+        /// NoState, NeedsLogin, NeedsMachineAuth, Stopped, Starting, Running.
+        var state = "Running"
+        var authURL: String?
+        var deviceName = ""
+        var ip = ""
+        var login = ""
+        var magicDNS = false
+        var exitNode: String?
+        var peers: [Peer] = []
         /// True when this is preview data, not a real tailnet.
-        let sample: Bool
+        var sample = false
 
+        var running: Bool { state == "Running" }
         var online: [Peer] { peers.filter(\.online) }
         /// The closest online peer, for the overview card.
         var nearest: Peer? { online.filter { $0.latency != nil }.min { $0.latency! < $1.latency! } }
+
+        /// nil when the config has no Tailscale.
+        init?(_ s: ControlAPI.TailscaleStatus) {
+            guard let state = s.state, state != "Disabled" else { return nil }
+            self.state = state
+            authURL = s.auth_url.flatMap { $0.isEmpty ? nil : $0 }
+            deviceName = s.device?.name ?? ""
+            ip = s.device?.ips?.first ?? ""
+            login = s.user ?? ""
+            magicDNS = s.magic_dns ?? false
+            exitNode = s.exit_node
+            peers = (s.peers ?? []).map { p in
+                let os: String = switch (p.os ?? "").lowercased() {
+                case "linux": "linux"
+                case "macos": "macos"
+                case "ios": "ios"
+                case "windows": "windows"
+                default: ""
+                }
+                let note = p.routes.flatMap { $0.isEmpty ? nil : $0.joined(separator: ", ") }
+                    ?? ((p.exit_node_option ?? false) ? "exit node" : nil)
+                let direct = !(p.direct ?? "").isEmpty
+                return Peer(name: p.name, ip: p.ips?.first ?? "", os: os, online: p.online ?? false,
+                            relay: direct ? nil : (p.relay ?? ""), latency: p.latency_ms.map { max(1, Int($0.rounded())) },
+                            note: note)
+            }
+        }
+
+        init(state: String = "Running", deviceName: String, ip: String, login: String, magicDNS: Bool,
+             exitNode: String?, peers: [Peer], sample: Bool) {
+            self.state = state
+            self.deviceName = deviceName
+            self.ip = ip
+            self.login = login
+            self.magicDNS = magicDNS
+            self.exitNode = exitNode
+            self.peers = peers
+            self.sample = sample
+        }
     }
+
+    /// The config has an enabled `tailscale:` section.
+    @Published var tailscaleConfigured = false
+    /// Open the sign-in page as soon as the node asks for it (after "Enable Tailscale").
+    private var openSignInWhenReady = false
 
     private var manager: NETunnelProviderManager?
     private var statusObserver: NSObjectProtocol?
@@ -96,6 +143,7 @@ final class AppModel: NSObject, ObservableObject {
         super.init()
         guard live else { return }
         ensureConfigFile()
+        updateTailscaleConfigured()
         installExtension()
         Task { await loadManager() }
     }
@@ -238,6 +286,7 @@ final class AppModel: NSObject, ObservableObject {
             ? "Imported \(url.lastPathComponent). Previous config: config.yaml.bak"
             : "Imported with \(w.count) note(s):\n" + w.prefix(5).joined(separator: "\n")
                 + (w.count > 5 ? "\n…" : "")
+        updateTailscaleConfigured()
         if connected { reload() }
     }
 
@@ -455,6 +504,13 @@ final class AppModel: NSObject, ObservableObject {
         liveTasks.append(follow { [weak self] in
             for try await line in api.logs(level: "warning") { self?.addAlert(line) }
         })
+        liveTasks.append(Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.refreshTailnet(api)
+                let fast = self?.tailnet.map { !$0.running } ?? true
+                try? await Task.sleep(nanoseconds: fast ? 1_500_000_000 : 5_000_000_000)
+            }
+        })
     }
 
     /// Runs a stream reader, reconnecting after a second if it drops.
@@ -477,6 +533,7 @@ final class AppModel: NSObject, ObservableObject {
         recent = []
         speed = (0, 0)
         speedHistory = []
+        tailnet = nil
         mixedPort = nil
     }
 
@@ -519,6 +576,94 @@ final class AppModel: NSObject, ObservableObject {
     private func addAlert(_ line: ControlAPI.LogLine) {
         alerts.insert(Alert(time: Date(), level: line.type, text: line.payload), at: 0)
         if alerts.count > 100 { alerts.removeLast(alerts.count - 100) }
+    }
+
+    // MARK: - Tailscale
+
+    func updateTailscaleConfigured() {
+        tailscaleConfigured = readConfig().flatMap { Core.tunSettings($0)?.tailscale } ?? false
+    }
+
+    private func refreshTailnet(_ api: ControlAPI) async {
+        guard let s = try? await api.tailscale() else { return }
+        tailnet = Tailnet(s)
+        if openSignInWhenReady, let t = tailnet {
+            if t.running {
+                openSignInWhenReady = false
+            } else if t.state == "NeedsLogin" {
+                openSignInWhenReady = false
+                signInToTailscale()
+            }
+        }
+    }
+
+    /// Opens the Tailscale sign-in page in the browser. Only needed once:
+    /// the login is saved and later starts sign in by themselves.
+    func signInToTailscale() {
+        guard let api else { return }
+        Task {
+            do {
+                try await api.tailscaleLogin()
+                for _ in 0..<40 {
+                    if let s = try? await api.tailscale(), let t = Tailnet(s) {
+                        tailnet = t
+                        if t.running { return }
+                        if let u = t.authURL, let url = URL(string: u) {
+                            NSWorkspace.shared.open(url)
+                            return
+                        }
+                    }
+                    try await Task.sleep(nanoseconds: 250_000_000)
+                }
+                message = String(localized: "Tailscale did not return a sign-in link. Check the coordination server.")
+            } catch {
+                message = "Tailscale: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    func signOutOfTailscale() {
+        guard let api else { return }
+        Task {
+            do {
+                try await api.tailscaleLogout()
+                if let s = try? await api.tailscale() { tailnet = Tailnet(s) }
+            } catch {
+                message = "Tailscale: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    /// Adds `tailscale:` to the config, restarts the VPN and opens the
+    /// sign-in page once the node asks for it.
+    func enableTailscale() {
+        guard var yaml = readConfig() else {
+            message = "Cannot read \(configURL.path)"
+            return
+        }
+        if yaml.range(of: #"(?m)^tailscale:"#, options: .regularExpression) != nil {
+            message = String(localized: "The config already has a `tailscale:` section; set `enabled: true` there.")
+            editConfig()
+            return
+        }
+        if !yaml.hasSuffix("\n") { yaml += "\n" }
+        yaml += """
+
+        # Built-in Tailscale (added by the app). Options: hostname, auth-key,
+        # control-url (Headscale), exit-node, accept-routes, ephemeral.
+        tailscale:
+          enabled: true
+
+        """
+        do {
+            try yaml.write(to: configURL, atomically: true, encoding: .utf8)
+        } catch {
+            message = "Cannot write config: \(error.localizedDescription)"
+            return
+        }
+        updateTailscaleConfigured()
+        openSignInWhenReady = true
+        reload()
     }
 
     // MARK: - Actions

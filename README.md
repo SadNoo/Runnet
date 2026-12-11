@@ -17,7 +17,7 @@
 | 控制 API（兼容 Clash，可用 metacubexd / zashboard） | ✅ |
 | macOS 菜单栏 App + Network Extension | ✅ 已写完，CI 编译；需要在你的 Mac 上签名并实测 |
 | Hysteria2 端口跳跃 | ✅ |
-| Tailscale | 计划中 |
+| Tailscale | ✅ 内置节点（tsnet），浏览器登录一次后自动登录；支持 auth key、Headscale、MagicDNS、子网路由、exit node |
 
 完整计划见 [docs/ROADMAP.md](docs/ROADMAP.md)，设计说明见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 

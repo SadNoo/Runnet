@@ -21,6 +21,9 @@ pub use rule::{Rule, RuleKind};
 /// Names that are always available as rule targets / group members.
 pub const BUILTIN_OUTBOUNDS: [&str; 2] = ["DIRECT", "REJECT"];
 
+/// Outbound into the tailnet; exists when the config has a `tailscale:` section.
+pub const TAILSCALE: &str = "TAILSCALE";
+
 pub const CURRENT_VERSION: u32 = 1;
 
 #[derive(Debug, thiserror::Error)]
@@ -79,6 +82,49 @@ pub struct Config {
     /// GeoIP database for `GEOIP,<country>,<target>` rules.
     #[serde(default)]
     pub geoip: GeoIpConfig,
+    /// Built-in Tailscale node. Tailnet addresses (100.64.0.0/10,
+    /// fd7a:115c:a1e0::/48, MagicDNS names, accepted subnet routes) always go
+    /// through it, in every mode; rules can also use `TAILSCALE` as a target
+    /// (with `exit-node`, to reach the internet through an exit node).
+    #[serde(default)]
+    pub tailscale: Option<Tailscale>,
+}
+
+impl Config {
+    /// True when the built-in Tailscale node is configured and enabled.
+    pub fn tailscale_enabled(&self) -> bool {
+        self.tailscale.as_ref().is_some_and(|t| t.enabled)
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub struct Tailscale {
+    #[serde(default = "yes")]
+    pub enabled: bool,
+    /// Device name in the tailnet. Default: `runnet-<this computer's name>`.
+    #[serde(default)]
+    pub hostname: Option<String>,
+    /// Pre-authentication key for signing in without a browser (only used the
+    /// first time; the login is then kept in `state-dir`). Without one, sign
+    /// in once from the app; later starts sign in automatically.
+    #[serde(default)]
+    pub auth_key: Option<String>,
+    /// Coordination server; default Tailscale's. Set it for Headscale.
+    #[serde(default)]
+    pub control_url: Option<String>,
+    /// Remove the device from the tailnet when it goes offline.
+    #[serde(default)]
+    pub ephemeral: bool,
+    /// Use subnet routes that other devices advertise.
+    #[serde(default = "yes")]
+    pub accept_routes: bool,
+    /// Exit node (Tailscale IP or device name) for traffic that rules send to `TAILSCALE`.
+    #[serde(default)]
+    pub exit_node: Option<String>,
+    /// Where the login and node key are stored. Default: `tailscale` in the data directory.
+    #[serde(default)]
+    pub state_dir: Option<String>,
 }
 
 /// How rule set lines are interpreted (Clash `behavior`).
@@ -530,14 +576,15 @@ impl Config {
 
         let mut names: HashSet<&str> = HashSet::new();
         for name in self.nodes.iter().map(Node::name).chain(self.groups.iter().map(Group::name)) {
-            if BUILTIN_OUTBOUNDS.contains(&name) {
+            if BUILTIN_OUTBOUNDS.contains(&name) || name == TAILSCALE {
                 return Err(ConfigError::ReservedName(name.into()));
             }
             if !names.insert(name) {
                 return Err(ConfigError::DuplicateName(name.into()));
             }
         }
-        let known = |n: &str| BUILTIN_OUTBOUNDS.contains(&n) || names.contains(n);
+        let tailscale = self.tailscale_enabled();
+        let known = |n: &str| BUILTIN_OUTBOUNDS.contains(&n) || names.contains(n) || (tailscale && n == TAILSCALE);
 
         for node in &self.nodes {
             if node.server().is_empty() {
@@ -964,6 +1011,20 @@ tun: {}
         assert!(matches!(Config::from_yaml(&bad_target), Err(ConfigError::Dns(_))));
         let v = Config::from_yaml("version: 1\n").unwrap();
         assert_eq!(v.dns_rules[0].target, "system");
+    }
+
+    #[test]
+    fn tailscale_target() {
+        let base = "version: 1\ngeneral: { mixed: { port: 7890 } }\nrules: [\"IP-CIDR,10.1.0.0/16,TAILSCALE\", \"FINAL,DIRECT\"]\n";
+        assert!(Config::from_yaml(base).is_err(), "TAILSCALE needs a tailscale section");
+        let on = format!("{base}tailscale: {{ hostname: mac, exit-node: vps }}\n");
+        let v = Config::from_yaml(&on).unwrap();
+        let t = v.config.tailscale.as_ref().unwrap();
+        assert!(t.enabled && t.accept_routes && !t.ephemeral);
+        assert_eq!(t.exit_node.as_deref(), Some("vps"));
+        assert!(Config::from_yaml(&format!("{base}tailscale: {{ enabled: false }}\n")).is_err());
+        let reserved = "version: 1\ngroups: [{ name: TAILSCALE, type: select, use: [DIRECT] }]\n";
+        assert!(matches!(Config::from_yaml(reserved), Err(ConfigError::ReservedName(_))));
     }
 
     #[test]

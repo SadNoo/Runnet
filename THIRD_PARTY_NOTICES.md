@@ -4,7 +4,7 @@ Runnet 本身以 MIT 许可证发布（见 [LICENSE](LICENSE)）。本文件列�
 
 ## 1. 直接使用的库（会被编译进程序）
 
-下面只列核心依赖。完整的依赖清单（含间接依赖，共约 310 个 crate）见 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)，由 `scripts/gen-third-party.py` 自动生成。目前所有依赖都是宽松许可证（MIT / Apache-2.0 / BSD / ISC / Unicode / CC0 / CDLA-Permissive 等），没有 GPL 依赖。
+下面只列核心依赖。完整的依赖清单（含间接依赖，约 310 个 crate，以及内置 Tailscale 用到的约 30 个 Go 模块）见 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)，由 `scripts/gen-third-party.py` 自动生成。目前所有依赖都是宽松许可证（MIT / Apache-2.0 / BSD / ISC / Unicode / CC0 / CDLA-Permissive 等），没有 GPL 依赖。
 
 | 项目 | 用途 | 许可证 | 地址 |
 |---|---|---|---|
@@ -38,6 +38,10 @@ Runnet 本身以 MIT 许可证发布（见 [LICENSE](LICENSE)）。本文件列�
 | maxminddb | 读取 GeoIP 数据库（.mmdb） | ISC | https://github.com/oschwald/maxminddb-rust |
 | tracing / tracing-subscriber | 日志 | MIT | https://github.com/tokio-rs/tracing |
 | anyhow / thiserror / async-trait | 错误处理、异步 trait | MIT OR Apache-2.0 | https://github.com/dtolnay |
+| Tailscale (`tailscale.com/tsnet`) | 内置 Tailscale 节点：用 Go 编译成静态库链接进核心（`crates/runnet-tailscale/go`），只调用其公开 API。编译时去掉日志上传（`ts_omit_logtail`）、SSH、Taildrop 等用不上的功能 | BSD-3-Clause | https://github.com/tailscale/tailscale |
+| wireguard-go (tailscale 分支) / gVisor netstack | Tailscale 的 WireGuard 实现与用户态 TCP/IP 栈（随 tsnet 一起编译进来） | MIT / Apache-2.0 | https://github.com/tailscale/wireguard-go · https://github.com/google/gvisor |
+| Go 标准库与 golang.org/x/* | Go 运行时、加密与网络库 | BSD-3-Clause | https://go.dev |
+| Headscale | **仅测试使用**：CI 里自建的控制服务器，验证 Tailscale 登录、自动登录、退出登录和收发数据（单独编译运行，不分发） | BSD-3-Clause | https://github.com/juanfont/headscale |
 
 ## 2. 参考的项目与规范（没有复制代码）
 
@@ -67,17 +71,11 @@ Runnet 本身以 MIT 许可证发布（见 [LICENSE](LICENSE)）。本文件列�
 | 配置导入导出（`runnet-convert`） | Clash / mihomo、Surge、sing-box 的配置格式都只依据各自的**公开文档**和实际配置文件编写转换器，没有阅读它们的源代码；sing-box 导出结果在测试里交给 sing-box 本身检查 | — | https://wiki.metacubex.one · https://manual.nssurge.com · https://sing-box.sagernet.org |
 | 分享链接格式 | `ss://` 依据 SIP002；`vless://` 依据 XTLS 的 VMessAEAD / VLESS 分享链接提案；`hysteria2://` 依据 Hysteria 文档的 URI 格式；`anytls://` 依据 anytls-go 的 URI 文档 | — | https://shadowsocks.org/doc/sip002.html · https://github.com/XTLS/Xray-core/discussions/716 · https://v2.hysteria.network/docs/developers/URI-Scheme/ |
 
-## 4. 运行时下载的数据（不随程序分发）
+## 3. 运行时下载的数据（不随程序分发）
 
 | 数据 | 默认来源 | 说明 |
 |---|---|---|
 | GeoIP 国家数据库 | Loyalsoldier/geoip 的 `Country.mmdb` | 只有配置里用到 `GEOIP,<国家>` 规则时才会下载。数据许可以其仓库为准（基于 MaxMind GeoLite2 等数据），可以用 `geoip.url` / `geoip.path` 换成其他来源 |
 | 规则集 | 用户在 `rule-sets` 里自己填写的地址 | 本项目不内置任何规则集 |
-
-## 3. 规划中、接入时需要补充声明的项目
-
-| 项目 | 计划用途 | 许可证（接入时核实） |
-|---|---|---|
-| Tailscale (tsnet / libtailscale) | 内嵌 Tailscale 端点 | BSD-3-Clause |
 
 > 名称说明：Surge、Clash、sing-box 等名称和商标归各自所有者。本项目和它们没有关联，只是兼容它们的配置格式。

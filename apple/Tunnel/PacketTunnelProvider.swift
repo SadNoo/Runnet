@@ -99,9 +99,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         settings.ipv4Settings = v4
 
         // Route IPv6 into the tunnel too, otherwise it would bypass the proxy.
-        if autoRoute {
+        let include6 = (t.include_routes_v6 ?? []).map {
+            NEIPv6Route(destinationAddress: $0.address, networkPrefixLength: NSNumber(value: $0.prefix))
+        }
+        if autoRoute || !include6.isEmpty {
             let v6 = NEIPv6Settings(addresses: ["fdfe:dcba:9876::1"], networkPrefixLengths: [126])
-            v6.includedRoutes = [NEIPv6Route.default()]
+            v6.includedRoutes = (autoRoute ? [NEIPv6Route.default()] : []) + include6
             v6.excludedRoutes = (t.exclude_routes_v6 ?? []).map {
                 NEIPv6Route(destinationAddress: $0.address, networkPrefixLength: NSNumber(value: $0.prefix))
             }

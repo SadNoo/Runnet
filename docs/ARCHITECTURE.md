@@ -23,7 +23,7 @@ runnet-core 内部
  DNS        UDP / TCP / DoT / DoH，按域名分流，缓存，hosts，Fake-IP，劫持 ✅
  Router     有序规则，首条命中 ✅；模式 rule / global / direct ✅
  Policy     select ✅（含自动的 GLOBAL 组）/ url-test / fallback（计划）
- Outbound   DIRECT ✅ REJECT ✅ SS（TCP + UDP）✅ / Hy2 / AnyTLS / VLESS / Mieru / Tailscale（计划）
+ Outbound   DIRECT ✅ REJECT ✅ SS（TCP + UDP）✅ / Hy2 / AnyTLS / VLESS / Mieru / Tailscale ✅
  Net        所有出站 socket 绑定物理网卡，Happy Eyeballs 连接 ✅
  Stats/API  连接追踪、流量统计、Clash API、WebSocket 推送、日志广播 ✅
 ```
@@ -78,13 +78,17 @@ UDP 按「流」来路由：每个（客户端, 目标）对由第一个包决�
 - Fake-IP 模式下，AAAA / HTTPS / SVCB 查询返回空结果，防止应用拿到真实 IP 绕开分流。
 - TUN 模式下必须配置 `dns.servers`，不能用 `system`：系统 DNS 此时指向 TUN 本身，会形成循环。配置校验会直接拒绝。
 
-## Rust 与 Go 的对接方式（计划）
+## Tailscale（Rust 与 Go 的对接）
 
-Tailscale、REALITY（uTLS）和 Mieru 先用 Go 实现：
+Tailscale 节点用官方的 `tsnet` 库（Go），在 `crates/runnet-tailscale` 里编译成 `c-archive` 链接进同一个进程。只有打开 `tailscale` feature 才会编译（需要 Go），macOS App 默认打开。
 
-- Go 部分编译成 `c-archive`，链接进同一个进程
-- Rust 调用 `go_dial(json参数)`，Go 返回 socketpair 的一端 fd，自己在真实连接和另一端 fd 之间搬数据
-- 对 Rust 来说，它就是一个普通的 `BoxStream`，以后换成 Rust 实现时，其他地方不用改
+- `build.rs` 调 `go build -buildmode=c-archive`，带 `ts_omit_logtail` 等标签：不向 Tailscale 上传日志，去掉 SSH、Taildrop 等用不上的功能
+- 连接：Rust 调 `runnet_ts_dial`，Go 通过 tailnet 拨号，再建一对 Unix socketpair（TCP 用 STREAM，UDP 用 DGRAM），把一端 fd 交给 Rust、自己在两边搬数据。对 Rust 来说就是普通的 `UnixStream` / `UnixDatagram`
+- 路由：引擎在匹配规则前先问 tailnet，`100.64.0.0/10`、`fd7a:115c:a1e0::/48`、`*.ts.net`、MagicDNS 后缀和已接受的子网路由直接走 `TAILSCALE` 出站（规则显示为 `TAILNET`），任何模式下都生效
+- 登录：状态保存在数据目录的 `tailscale/` 下，第一次用浏览器登录（或配置 `auth-key`），以后启动自动登录。控制 API 提供 `GET /tailscale`、`POST /tailscale/login`、`POST /tailscale/logout`、`/tailscale/ping/{ip}`
+- exit node：配置 `exit-node`，然后在规则或策略组里把流量指向 `TAILSCALE`
+- macOS TUN 模式会把 `100.64.0.0/10` 和 `fd7a:115c:a1e0::/48` 加进隧道路由
+- 测试：`scripts/tailscale-e2e.sh` 起一个 Headscale 和一个测试设备，跑认证、HTTP/TCP/UDP、MagicDNS、ping、自动登录、退出和浏览器登录
 
 ## macOS 运行方式
 

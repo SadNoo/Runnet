@@ -23,7 +23,8 @@ settings:
     SWIFT_OBJC_BRIDGING_HEADER: Shared/Runnet-Bridging-Header.h
     HEADER_SEARCH_PATHS: $(PROJECT_DIR)/Core
     LIBRARY_SEARCH_PATHS: $(PROJECT_DIR)/Core/lib
-    OTHER_LDFLAGS: -lrunnet_ffi
+    # The Go runtime inside the core (built-in Tailscale) needs these.
+    OTHER_LDFLAGS: -lrunnet_ffi -lresolv -framework CoreFoundation -framework Security -framework IOKit -framework SystemConfiguration
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
 targets:

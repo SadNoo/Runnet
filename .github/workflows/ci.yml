@@ -20,6 +20,11 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+      # crates/runnet-tailscale builds Go code (tailscale.com/tsnet).
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: crates/runnet-tailscale/go/go.mod
+          cache-dependency-path: crates/runnet-tailscale/go/go.sum
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
@@ -34,6 +39,10 @@ jobs:
         with:
           targets: aarch64-apple-darwin
       - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: crates/runnet-tailscale/go/go.mod
+          cache-dependency-path: crates/runnet-tailscale/go/go.sum
       - run: brew install xcodegen
       - name: Generate project
         working-directory: apple
@@ -63,6 +72,21 @@ jobs:
           for f in ui-snapshots/*.png; do
             base64 -i "$f" | tr -d '\n' | fold -w 3000 | sed "s|^|SNAP $(basename "$f") |"
           done
+
+  tailscale:
+    # Built-in Tailscale node against a local Headscale and a second tsnet
+    # device: sign-in (auth key, saved login, browser flow), TCP/UDP by IP and
+    # MagicDNS name, routing in every mode.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: crates/runnet-tailscale/go/go.mod
+          cache-dependency-path: crates/runnet-tailscale/go/go.sum
+      - run: scripts/tailscale-e2e.sh
 
   tun-linux:
     # Real TUN device end to end (needs root): DNS hijack, fake-ip, TCP, UDP, REJECT.

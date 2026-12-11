@@ -136,6 +136,58 @@ struct ControlAPI {
         return r.delay > 0 ? r.delay : nil
     }
 
+    // MARK: - Tailscale
+
+    /// `GET /tailscale`: the built-in Tailscale node.
+    struct TailscaleStatus: Decodable {
+        struct Peer: Decodable {
+            let name: String
+            let dns_name: String?
+            let os: String?
+            let ips: [String]?
+            let online: Bool?
+            /// Endpoint when connected directly.
+            let direct: String?
+            /// DERP region code.
+            let relay: String?
+            let routes: [String]?
+            let exit_node: Bool?
+            let exit_node_option: Bool?
+            let last_seen: String?
+            let latency_ms: Double?
+        }
+        /// Disabled, NoState, NeedsLogin, NeedsMachineAuth, Stopped, Starting, Running.
+        let state: String?
+        let error: String?
+        let auth_url: String?
+        /// This device (`self` in the JSON).
+        let device: Peer?
+        let user: String?
+        let tailnet: String?
+        let magic_dns_suffix: String?
+        let magic_dns: Bool?
+        let exit_node: String?
+        let health: [String]?
+        let peers: [Peer]?
+
+        enum CodingKeys: String, CodingKey {
+            case state, error, auth_url, user, tailnet, magic_dns_suffix, magic_dns, exit_node, health, peers
+            case device = "self"
+        }
+    }
+
+    func tailscale() async throws -> TailscaleStatus {
+        try JSONDecoder().decode(TailscaleStatus.self, from: try await send(request("tailscale")))
+    }
+
+    func tailscaleLogin() async throws {
+        _ = try await send(request("tailscale/login", method: "POST"))
+    }
+
+    func tailscaleLogout() async throws {
+        _ = try await send(request("tailscale/logout", method: "POST"))
+    }
+
     // MARK: - Streams (WebSocket)
 
     /// Decodes each text frame of a WebSocket endpoint as `T`, until cancelled.

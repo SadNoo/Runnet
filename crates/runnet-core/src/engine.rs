@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
-use runnet_config::{Group, Validated};
+use runnet_config::{Group, TAILSCALE, Validated};
 use tokio::io::{AsyncRead, AsyncWrite, copy_bidirectional};
 
 use crate::address::Address;
@@ -16,6 +16,7 @@ use crate::process::Network;
 use crate::providers::Providers;
 use crate::router::{Router, Source};
 use crate::stats::{ConnInfo, CountingStream, CountingUdp, NewConn, Tracker};
+use crate::tailnet::Tailnet;
 use crate::udp::BoxUdp;
 
 pub const GLOBAL: &str = "GLOBAL";
@@ -69,6 +70,7 @@ pub struct Engine {
     sniff: runnet_config::Sniff,
     providers: Arc<Providers>,
     next_id: AtomicU64,
+    tailnet: std::sync::OnceLock<Arc<dyn Tailnet>>,
 }
 
 impl Engine {
@@ -82,6 +84,11 @@ impl Engine {
         let mut names = vec!["DIRECT".to_string(), "REJECT".to_string()];
         outbounds.insert("DIRECT".into(), Arc::new(Direct::new(dns.clone())));
         outbounds.insert("REJECT".into(), Arc::new(Reject));
+        if cfg.config.tailscale_enabled() {
+            let ts = nodes.remove(TAILSCALE).unwrap_or_else(|| Arc::new(crate::tailnet::Unavailable));
+            outbounds.insert(TAILSCALE.into(), ts);
+            names.push(TAILSCALE.into());
+        }
         for node in &cfg.config.nodes {
             let ob = nodes.remove(node.name()).ok_or_else(|| BuildError::MissingNode(node.name().into()))?;
             outbounds.insert(node.name().into(), ob);
@@ -169,7 +176,18 @@ impl Engine {
             tracker: Arc::new(Tracker::default()),
             sniff: cfg.config.sniff.clone(),
             next_id: AtomicU64::new(1),
+            tailnet: std::sync::OnceLock::new(),
         })
+    }
+
+    /// Attach the running Tailscale node (once): tailnet traffic then goes
+    /// to `TAILSCALE` in every mode.
+    pub fn set_tailnet(&self, t: Arc<dyn Tailnet>) {
+        let _ = self.tailnet.set(t);
+    }
+
+    pub fn tailnet(&self) -> Option<&Arc<dyn Tailnet>> {
+        self.tailnet.get()
     }
 
     pub fn dns(&self) -> &Arc<Dns> {
@@ -234,6 +252,12 @@ impl Engine {
         target: &Address,
         source: Option<Source>,
     ) -> (Arc<dyn Outbound>, String, Option<String>) {
+        if let Some(t) = self.tailnet.get()
+            && t.owns(target)
+            && let Some(ob) = self.outbounds.get(TAILSCALE)
+        {
+            return (ob.clone(), "TAILNET".into(), None);
+        }
         match self.mode() {
             Mode::Direct => (self.outbounds["DIRECT"].clone(), "MODE-DIRECT".into(), None),
             Mode::Global => (self.outbounds[GLOBAL].clone(), "MODE-GLOBAL".into(), None),

@@ -342,6 +342,26 @@ async fn handle(req: Request<Incoming>, st: &State) -> Resp {
                 }
             })
         }
+        (Method::GET, ["tailscale"]) => match engine.tailnet() {
+            Some(t) => ok(t.status().await),
+            None => ok(json!({ "state": "Disabled", "peers": [], "routes": [] })),
+        },
+        (Method::POST, ["tailscale", action @ ("login" | "logout")]) => {
+            let Some(t) = engine.tailnet() else { return error(StatusCode::NOT_FOUND, "Tailscale is not enabled") };
+            let r = if *action == "login" { t.login().await } else { t.logout().await };
+            match r {
+                Ok(()) => no_content(),
+                Err(e) => error(StatusCode::SERVICE_UNAVAILABLE, &e.to_string()),
+            }
+        }
+        (Method::GET | Method::POST, ["tailscale", "ping", ip]) => {
+            let Some(t) = engine.tailnet() else { return error(StatusCode::NOT_FOUND, "Tailscale is not enabled") };
+            let Ok(ip) = ip.parse() else { return error(StatusCode::BAD_REQUEST, "not an IP address") };
+            match t.ping(ip).await {
+                Ok(v) => ok(v),
+                Err(e) => error(StatusCode::SERVICE_UNAVAILABLE, &e.to_string()),
+            }
+        }
         _ => error(StatusCode::NOT_FOUND, "Resource not found"),
     }
 }

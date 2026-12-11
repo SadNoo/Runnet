@@ -1995,6 +1995,21 @@ dependencies = [
  "runnet-proto-mieru",
  "runnet-proto-ss",
  "runnet-proto-vless",
+ "runnet-tailscale",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "runnet-tailscale"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "ipnet",
+ "libc",
+ "runnet-config",
+ "runnet-core",
+ "serde_json",
  "tokio",
  "tracing",
 ]

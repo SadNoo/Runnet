@@ -22,6 +22,7 @@ pub mod ruleset;
 pub mod sniff;
 pub mod srs;
 pub mod stats;
+pub mod tailnet;
 pub mod tls;
 #[cfg(unix)]
 pub mod tun;
