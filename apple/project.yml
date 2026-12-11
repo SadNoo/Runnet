@@ -4,6 +4,7 @@
 #   xcodegen
 name: Runnet
 options:
+  developmentLanguage: en
   deploymentTarget:
     macOS: "13.0"
   createIntermediateGroups: true

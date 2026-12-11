@@ -53,11 +53,16 @@ jobs:
           test -f build/Debug/Runnet.app/Contents/Resources/AppIcon.icns
           test -f build/Debug/Runnet.app/Contents/Resources/Assets.car
       - name: UI snapshots (menu panel with sample data)
-        run: scripts/ui-snapshot.sh ui-snapshots
+        run: scripts/ui-snapshot.sh apple/build/Debug/Runnet.app ui-snapshots
       - uses: actions/upload-artifact@v4
         with:
           name: ui-snapshots
           path: ui-snapshots/*.png
+      - name: UI snapshots in the log (base64, for tools that cannot fetch artifacts)
+        run: |
+          for f in ui-snapshots/*.png; do
+            base64 -i "$f" | tr -d '\n' | fold -w 3000 | sed "s|^|SNAP $(basename "$f") |"
+          done
 
   tun-linux:
     # Real TUN device end to end (needs root): DNS hijack, fake-ip, TCP, UDP, REJECT.

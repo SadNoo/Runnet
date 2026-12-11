@@ -9,7 +9,7 @@ struct RunnetApp: App {
         MenuBarExtra {
             MenuView(model: model)
         } label: {
-            Image(model.connected ? "MenuBarIcon" : "MenuBarIconOff").renderingMode(.template)
+            MenuBarLabel(model: model)
         }
         .menuBarExtraStyle(.window)
     }

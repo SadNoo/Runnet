@@ -126,6 +126,7 @@ rules:
 
     // Mode.
     assert_eq!(json(api, "/configs").await["mode"], "rule");
+    assert_eq!(json(api, "/configs").await["mode-list"], serde_json::json!(["rule", "global", "direct"]));
     assert_eq!(call(api, "PATCH", "/configs", Some(r#"{"mode":"direct"}"#), true).await.0, 204);
     assert_eq!(json(api, "/configs").await["mode"], "direct");
     assert_eq!(call(api, "PATCH", "/configs", Some(r#"{"mode":"bogus"}"#), true).await.0, 400);

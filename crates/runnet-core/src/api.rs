@@ -371,6 +371,8 @@ fn configs_json(st: &State) -> Value {
         "allow-lan": false,
         "bind-address": "127.0.0.1",
         "mode": st.engine.mode().as_str(),
+        // Modes a client may switch to (sing-box's Clash API reports this too).
+        "mode-list": ["rule", "global", "direct"],
         "log-level": "info",
         "ipv6": true,
         "tun": { "enable": false },
@@ -452,6 +454,7 @@ fn conn_json(c: &ConnInfo) -> Value {
             "destinationPort": dst_port.to_string(),
             "host": host,
             "dnsMode": "normal",
+            "process": c.process.as_deref().map(process_name).unwrap_or_default(),
             "processPath": c.process.clone().unwrap_or_default(),
         },
         "upload": c.up.load(Ordering::Relaxed),
@@ -461,6 +464,11 @@ fn conn_json(c: &ConnInfo) -> Value {
         "rule": rule,
         "rulePayload": payload,
     })
+}
+
+/// `/Applications/Foo.app/Contents/MacOS/Foo` -> `Foo`.
+fn process_name(path: &str) -> String {
+    path.rsplit(['/', '\\']).next().unwrap_or(path).to_string()
 }
 
 fn connections_json(engine: &Engine) -> Value {
@@ -551,5 +559,15 @@ mod tests {
     fn rules() {
         assert_eq!(split_rule("DOMAIN-SUFFIX,google.com"), ("DomainSuffix".into(), "google.com".into()));
         assert_eq!(split_rule("FINAL"), ("Match".into(), String::new()));
+    }
+}
+
+#[cfg(test)]
+mod process_name_tests {
+    #[test]
+    fn process_name_is_the_file_name() {
+        assert_eq!(super::process_name("/Applications/Safari.app/Contents/MacOS/Safari"), "Safari");
+        assert_eq!(super::process_name(r"C:\Program Files\app.exe"), "app.exe");
+        assert_eq!(super::process_name("curl"), "curl");
     }
 }
